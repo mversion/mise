@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+target/
+build/
+.svelte-kit/
+dist-android/
+dist-windows/
+**/src-tauri/gen/
+*.apk
+*.aab
+*.exe
+*.msi
+
+# Secrets and local settings: signing keys live in the user profile, never here
+*.jks
+*.keystore
+*.key
+keystore.properties
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
