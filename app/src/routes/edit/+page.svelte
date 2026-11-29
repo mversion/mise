@@ -2,6 +2,8 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { pickPhoto as choosePhoto } from '$lib/photo';
+  import PhotoDrop from '$lib/PhotoDrop.svelte';
+  import { isAndroid } from '$lib/timers.svelte';
   import Icon from '$lib/Icon.svelte';
   import { api, photoUrl } from '$lib/api';
   import { clearDraft, takeDraft } from '$lib/draft';
@@ -153,6 +155,8 @@
   }
 </script>
 
+<PhotoDrop onphoto={(name) => ((base.photo = name), (error = ""))} onerror={(m) => (error = m)} />
+
 {#if model}
   <div class="wrap">
     <div class="head">
@@ -211,6 +215,7 @@
           <div class="photo-row">
             <div class="thumb" style="background: {tone(model.title)[0]}">{#if photo}<img src={photo} alt="" />{/if}</div>
             <button class="btn" onclick={pickPhoto}><Icon name="image" size={18} />{photo ? 'Change photo' : 'Add a photo'}</button>
+            {#if !isAndroid}<span class="muted small">or drop or paste a picture</span>{/if}
           </div>
         </section>
 

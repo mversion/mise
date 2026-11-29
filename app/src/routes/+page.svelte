@@ -3,7 +3,7 @@
   import { goto } from '$app/navigation';
   import Icon from '$lib/Icon.svelte';
   import { api, photoUrl } from '$lib/api';
-  import { cook } from '$lib/cook.svelte';
+  import { cook, Doing } from '$lib/cook.svelte';
   import { timers } from '$lib/timers.svelte';
   import { sync } from '$lib/sync.svelte';
   import { fmtClock, fmtShort, tone } from '$lib/format';
@@ -132,7 +132,7 @@
       <div class="cooking-title">
         <span class="pulse"></span>
         <div>
-          <div class="eyebrow">Cooking now</div>
+          <div class="eyebrow">{Doing(cook.session.kind)} now</div>
           <div class="cooking-name">
             {cook.session.title}{cook.session.idx >= 0 ? ` · step ${cook.session.idx + 1}` : ' · getting ready'}
           </div>

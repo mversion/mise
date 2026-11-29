@@ -3,9 +3,10 @@
   import { goto } from '$app/navigation';
   import { ask } from '@tauri-apps/plugin-dialog';
   import { pickPhoto } from '$lib/photo';
+  import PhotoDrop from '$lib/PhotoDrop.svelte';
   import Icon from '$lib/Icon.svelte';
   import { api, photoUrl } from '$lib/api';
-  import { cook } from '$lib/cook.svelte';
+  import { cook, doing } from '$lib/cook.svelte';
   import { timers } from '$lib/timers.svelte';
   import { sync } from '$lib/sync.svelte';
   import { fmtRepeat, fmtShort, fmtTemp, fmtTimer, ingredientLine, sectionColor, tone } from '$lib/format';
@@ -61,7 +62,16 @@
     if (!recipe) return;
     try {
       const name = await pickPhoto();
-      if (!name) return;
+      if (name) await setPhoto(name);
+    } catch (e) {
+      notice = String(e);
+    }
+  }
+
+  /** A dropped, pasted or picked picture becomes the recipe's photo. */
+  async function setPhoto(name: string) {
+    if (!recipe) return;
+    try {
       recipe = await api.save({ ...recipe, photo: name });
     } catch (e) {
       notice = String(e);
@@ -79,10 +89,12 @@
 
   function startCooking() {
     if (!recipe) return;
-    cook.begin(recipe.id, recipe.title, batches);
+    cook.begin(recipe.id, recipe.title, batches, recipe.kind);
     goto(`/cook?id=${recipe.id}`);
   }
 </script>
+
+{#if recipe}<PhotoDrop onphoto={setPhoto} onerror={(m) => (notice = m)} />{/if}
 
 {#if missing}
   <div class="wrap">
@@ -102,7 +114,7 @@
         <button class="btn" onclick={remove} aria-label="Delete recipe"><Icon name="trash" size={18} /></button>
         <button class="btn btn-primary" onclick={startCooking}>
           <Icon name="play" size={16} fill stroke={0} />
-          {cook.session?.recipeId === recipe.id ? 'Back to cooking' : 'Start cooking'}
+          {cook.session?.recipeId === recipe.id ? `Back to ${doing(recipe.kind)}` : `Start ${doing(recipe.kind)}`}
         </button>
       </div>
     </div>
@@ -114,7 +126,7 @@
         {:else}
           <span class="mono" aria-hidden="true">{recipe.title.slice(0, 1)}</span>
         {/if}
-        <button class="photo-btn" onclick={addPhoto}><Icon name="image" size={16} /> {photo ? 'Change photo' : 'Add a photo'}</button>
+        <button class="photo-btn" onclick={addPhoto} title="Or drop a picture on the window, or paste one with Ctrl+V"><Icon name="image" size={16} /> {photo ? 'Change photo' : 'Add a photo'}</button>
         <!-- Phone: the toolbar's actions sit on the photo -->
         <div class="photo-actions">
           <a class="round" href="/" aria-label="Back to recipes"><Icon name="back" size={20} stroke={2.2} /></a>
@@ -156,17 +168,17 @@
       </div>
     </div>
 
-    <!-- Phone: Start cooking stays within thumb reach -->
+    <!-- Phone: Start cooking / preparing stays within thumb reach -->
     <button class="btn btn-primary cta" onclick={startCooking}>
       <Icon name="play" size={18} fill stroke={0} />
-      {cook.session?.recipeId === recipe.id ? 'Back to cooking' : 'Start cooking'}
+      {cook.session?.recipeId === recipe.id ? `Back to ${doing(recipe.kind)}` : `Start ${doing(recipe.kind)}`}
     </button>
 
     {#if recipe.equipment.length || recipe.prep.length}
       <section class="before" aria-label="Before you start">
         <div class="before-head">
           <h2>Before you start</h2>
-          <span class="muted small">Get these out first. Cook mode ticks them off with you.</span>
+          <span class="muted small">Get these out first. {recipe.kind === 'drink' ? 'Step-by-step mode' : 'Cook mode'} ticks them off with you.</span>
         </div>
         <div class="before-body">
           {#if recipe.equipment.length}

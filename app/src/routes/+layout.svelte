@@ -4,7 +4,7 @@
   import { page } from '$app/state';
   import Icon from '$lib/Icon.svelte';
   import { timers } from '$lib/timers.svelte';
-  import { cook } from '$lib/cook.svelte';
+  import { cook, Doing } from '$lib/cook.svelte';
   import { fmtClock } from '$lib/format';
   import { loadMediaDir } from '$lib/api';
   import { sync } from '$lib/sync.svelte';
@@ -124,7 +124,7 @@
         <a class="tab" class:active={n.match()} href={n.href}><Icon name={n.icon} size={22} /><span>{n.label}</span></a>
       {/each}
       {#if cook.session}
-        <a class="tab" href="/cook?id={cook.session.recipeId}"><Icon name="flame" size={22} /><span>Cooking</span></a>
+        <a class="tab" href="/cook?id={cook.session.recipeId}"><Icon name="flame" size={22} /><span>{Doing(cook.session.kind)}</span></a>
       {/if}
       <a class="tab" class:active={path === '/settings'} href="/settings">
         {#if sync.status?.signed_in}

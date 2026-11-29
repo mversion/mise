@@ -5,7 +5,7 @@
   import { goto } from '$app/navigation';
   import Icon from '$lib/Icon.svelte';
   import { api } from '$lib/api';
-  import { cook } from '$lib/cook.svelte';
+  import { cook, doing } from '$lib/cook.svelte';
   import { isAndroid, timers, type RunningTimer } from '$lib/timers.svelte';
   import { fmtClock, fmtRepeat, fmtTemp, fmtTimer, ingredientLine, sectionColor } from '$lib/format';
   import { componentNames, timerLabel } from '$lib/recipe-view';
@@ -22,7 +22,7 @@
     api.get(current).then((r) => {
       if (current !== id) return;
       recipe = r;
-      if (r && cook.session?.recipeId !== r.id) cook.begin(r.id, r.title, 1);
+      if (r && cook.session?.recipeId !== r.id) cook.begin(r.id, r.title, 1, r.kind);
     });
   });
 
@@ -152,7 +152,7 @@
     </div>
     <div class="head-right">
       <span class="status" title={wake === 'on' ? 'Screen stays on' : 'Screen may sleep'}><Icon name="sun" size={16} /><span class="label-text">{wake === 'on' ? 'Screen stays on' : 'Screen may sleep'}</span></span>
-      <button class="end" onclick={endCooking}>End cooking</button>
+      <button class="end" onclick={endCooking}>End {doing(recipe?.kind)}</button>
     </div>
   </header>
   <div class="bar" aria-hidden="true"><div style="width: {Math.round(progress * 100)}%"></div></div>
@@ -184,7 +184,7 @@
             <p class="text">Enjoy the {recipe.title.toLowerCase()}.</p>
             <div class="buttons">
               <button class="b-soft" onclick={() => go(recipe!.steps.length - 1)}>Back to last step</button>
-              <button class="b-primary" onclick={endCooking}><Icon name="check" size={22} stroke={2.4} /> Finish cooking</button>
+              <button class="b-primary" onclick={endCooking}><Icon name="check" size={22} stroke={2.4} /> Finish {doing(recipe.kind)}</button>
             </div>
           </div>
         {:else if idx === -1}

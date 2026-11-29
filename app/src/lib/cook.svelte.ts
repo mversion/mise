@@ -12,7 +12,20 @@ export type CookSession = {
   batches: number;
   checked: string[];
   startedAt: number;
+  /** "food" or "drink": cooking vs preparing. Missing in older sessions. */
+  kind?: string;
 };
+
+/** What you're doing with this recipe: "cooking" food, "preparing" a drink. */
+export function doing(kind: string | undefined) {
+  return kind === 'drink' ? 'preparing' : 'cooking';
+}
+
+/** Same, with a capital: "Cooking" / "Preparing". */
+export function Doing(kind: string | undefined) {
+  const d = doing(kind);
+  return d[0].toUpperCase() + d.slice(1);
+}
 
 const KEY = 'mise-cook';
 
@@ -36,11 +49,12 @@ class Cook {
     }
   }
 
-  begin(recipeId: string, title: string, batches: number) {
+  begin(recipeId: string, title: string, batches: number, kind = 'food') {
     if (this.session?.recipeId === recipeId) {
       this.session.batches = batches;
+      this.session.kind = kind;
     } else {
-      this.session = { recipeId, title, idx: -1, round: 1, batches, checked: [], startedAt: Date.now() };
+      this.session = { recipeId, title, idx: -1, round: 1, batches, checked: [], startedAt: Date.now(), kind };
     }
     this.#save();
   }

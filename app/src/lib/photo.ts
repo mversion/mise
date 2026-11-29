@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { api } from './api';
 import { isAndroid } from './timers.svelte';
 
@@ -54,4 +55,57 @@ function toBase64(blob: Blob): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
   });
+}
+
+/** Save a picture the page holds as a File (pasted, or picked on Android). */
+export async function importImageFile(file: File): Promise<string> {
+  const { blob, ext } = await shrink(file);
+  return invoke<string>('import_photo_data', { ext, data: await toBase64(blob) });
+}
+
+function isEditable(t: EventTarget | null) {
+  return t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement);
+}
+
+/**
+ * The picture in a paste (Ctrl+V), or null. Pasting into a text box still
+ * pastes text when there is some; a picture on its own becomes the photo.
+ */
+export function pastedImage(e: ClipboardEvent): File | null {
+  const items = Array.from(e.clipboardData?.items ?? []);
+  const image = items.find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+  if (!image) return null;
+  if (isEditable(e.target) && items.some((i) => i.type === 'text/plain')) return null;
+  return image.getAsFile();
+}
+
+const isImagePath = (p: string) => EXTS.includes((p.split('.').pop() ?? '').toLowerCase());
+
+/**
+ * Desktop: pictures dragged onto the window from Explorer. Windows hands the
+ * app file paths (the page never sees the files), so they're copied in by path.
+ * Returns a function that stops watching.
+ */
+export function watchPhotoDrops(on: { hover: (over: boolean) => void; drop: (name: string) => void; error: (message: string) => void }): () => void {
+  if (isAndroid) return () => {};
+  let off: (() => void) | null = null;
+  let stopped = false;
+  getCurrentWebview()
+    .onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === 'enter') on.hover(p.paths.some(isImagePath));
+      else if (p.type === 'leave') on.hover(false);
+      else if (p.type === 'drop') {
+        on.hover(false);
+        const path = p.paths.find(isImagePath);
+        if (path) api.importPhoto(path).then(on.drop, (err) => on.error(String(err)));
+        else if (p.paths.length) on.error("That isn't a picture Mise can show (jpg, png, webp, gif).");
+      }
+    })
+    .then((unlisten) => (stopped ? unlisten() : (off = unlisten)))
+    .catch(() => {});
+  return () => {
+    stopped = true;
+    off?.();
+  };
 }
