@@ -194,7 +194,7 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
+        if b[i] == b'%' && i + 3 <= b.len() {
             if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
                 out.push(v);
                 i += 3;
@@ -333,7 +333,8 @@ pub fn run() {
             update::download_release,
             update::desktop_update_check,
             update::desktop_update_install,
-            web_import::import_url
+            web_import::import_url,
+            web_import::open_import_browser
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

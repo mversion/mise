@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::AppState;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Imported {
     pub recipe: Recipe,
     /// Plain-text version, shown next to the editor.
@@ -113,5 +113,160 @@ mod tests {
         assert!(normalise_url("http://example.com").is_ok());
         assert!(normalise_url("hello").is_err());
         assert!(normalise_url("file:///c:/x").is_err());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Desktop: sites that turn the app away are opened in a Mise browser window
+// instead, where the person browses as usual (and answers any "are you
+// human" check themselves). A small script on each page looks for the
+// recipe data; once it's there it hands it over by navigating to a made-up
+// address, which the window catches and cancels. The window has no access
+// to the app's commands.
+
+#[cfg(desktop)]
+const CLIP_HOST: &str = "mise-clip.invalid";
+
+/// Runs on every page in the import window (top frame only).
+#[cfg(desktop)]
+const CLIP_SCRIPT: &str = r#"
+(function () {
+  if (window.top !== window || window.__miseClip) return;
+  window.__miseClip = true;
+  var sent = false, pill = null, started = Date.now();
+  function say(text) {
+    try {
+      if (!pill) {
+        var host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483647;';
+        var root = host.attachShadow({ mode: 'closed' });
+        pill = document.createElement('div');
+        pill.style.cssText = 'font:600 14px/1.35 system-ui,sans-serif;color:#fff;background:#1f2326;padding:10px 16px;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.25);max-width:80vw;text-align:center;';
+        root.appendChild(pill);
+        (document.body || document.documentElement).appendChild(host);
+      }
+      pill.textContent = text;
+    } catch (e) {}
+  }
+  function scan() {
+    if (sent) return;
+    var blocks = [];
+    var nodes = document.querySelectorAll('script[type="application/ld+json"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var t = nodes[i].textContent || '';
+      if (/"@type"\s*:\s*(\[[^\]]*)?"Recipe"/i.test(t)) blocks.push(t);
+    }
+    if (blocks.length) {
+      sent = true;
+      say('Mise found the recipe. Bringing it in…');
+      var data = JSON.stringify({ url: location.href, blocks: blocks });
+      location.href = 'https://__HOST__/?d=' + encodeURIComponent(data);
+    } else if (document.readyState === 'complete' && Date.now() - started > 2500) {
+      say('Mise: open the recipe itself. It comes in as soon as the page shows it.');
+    }
+  }
+  document.addEventListener('DOMContentLoaded', scan);
+  window.addEventListener('load', scan);
+  setInterval(scan, 1200);
+})();
+"#;
+
+#[cfg(desktop)]
+#[derive(serde::Deserialize)]
+struct Clip {
+    url: String,
+    blocks: Vec<String>,
+}
+
+/// Turn what the page handed over into a draft, with its photo.
+#[cfg(desktop)]
+async fn from_clip(app: &AppHandle, clip: Clip) -> Result<Imported, String> {
+    let html: String = clip.blocks.iter().map(|b| format!("<script type=\"application/ld+json\">{b}</script>")).collect();
+    let Some(mut found) = recipe_from_html(&html, &clip.url) else {
+        return Err("That page's recipe data couldn't be read. Copy the recipe and paste it instead.".into());
+    };
+    if let Some(image) = found.image.take() {
+        let media = app.state::<AppState>().media.clone();
+        if let Ok(name) = download_photo(&client()?, &image, &media).await {
+            found.recipe.photo = Some(name);
+        }
+    }
+    Ok(Imported { recipe: found.recipe, text: found.text })
+}
+
+/// Open (or reuse) the import window at `url`; with `focus_only`, just bring
+/// an open one forward without moving it off its page. The main window hears
+/// `import-found` (an Imported), `import-failed` (a message) or
+/// `import-closed` (closed without a recipe).
+#[tauri::command]
+pub async fn open_import_browser(app: AppHandle, url: String, focus_only: Option<bool>) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        use tauri::{Emitter, WebviewUrl, WebviewWindowBuilder};
+        let url = normalise_url(&url)?;
+        let parsed: tauri::Url = url.parse().map_err(|_| "That doesn't look like a web link.".to_string())?;
+        if let Some(w) = app.get_webview_window("import") {
+            if !focus_only.unwrap_or(false) {
+                let _ = w.navigate(parsed);
+            }
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+            return Ok(());
+        }
+        let handle = app.clone();
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done_nav = done.clone();
+        let window = WebviewWindowBuilder::new(&app, "import", WebviewUrl::External(parsed))
+            .title("Mise · find the recipe")
+            .inner_size(1100.0, 860.0)
+            .min_inner_size(480.0, 480.0)
+            .initialization_script(CLIP_SCRIPT.replace("__HOST__", CLIP_HOST))
+            .on_navigation(move |nav| {
+                if nav.host_str() != Some(CLIP_HOST) {
+                    return true;
+                }
+                let data = nav.query_pairs().find(|(k, _)| k == "d").map(|(_, v)| v.into_owned()).unwrap_or_default();
+                if done_nav.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    return false;
+                }
+                let app = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let result = match serde_json::from_str::<Clip>(&data) {
+                        Ok(clip) => from_clip(&app, clip).await,
+                        Err(_) => Err("The page's recipe data came through garbled. Copy the recipe and paste it instead.".into()),
+                    };
+                    match result {
+                        Ok(imported) => {
+                            let _ = app.emit_to("main", "import-found", &imported);
+                        }
+                        Err(message) => {
+                            let _ = app.emit_to("main", "import-failed", &message);
+                        }
+                    }
+                    if let Some(w) = app.get_webview_window("import") {
+                        let _ = w.close();
+                    }
+                    if let Some(main) = app.get_webview_window("main") {
+                        let _ = main.set_focus();
+                    }
+                });
+                false
+            })
+            .build()
+            .map_err(|e| e.to_string())?;
+        let app2 = app.clone();
+        window.on_window_event(move |e| {
+            if let tauri::WindowEvent::Destroyed = e {
+                if !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    let _ = app2.emit_to("main", "import-closed", ());
+                }
+            }
+        });
+        Ok(())
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, url, focus_only);
+        Err("Not on this device: open the page, copy the recipe and paste it instead.".into())
     }
 }

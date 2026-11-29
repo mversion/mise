@@ -5,6 +5,11 @@
   import { htmlToText, readClipboard } from '$lib/html-to-text';
   import { saveDraft } from '$lib/draft';
   import { openUrl } from '@tauri-apps/plugin-opener';
+  import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
+  import { onMount } from 'svelte';
+  import { isAndroid } from '$lib/timers.svelte';
+  import type { Recipe } from '$lib/types';
 
   let box: HTMLDivElement | undefined = $state();
   let text = $state('');
@@ -13,6 +18,39 @@
   let link = $state('');
   let fetching = $state(false);
   let linkError = $state('');
+  /** Desktop: the Mise browser window is open, waiting for the recipe. */
+  let browsing = $state(false);
+
+  const fullLink = () => (/^https?:/i.test(link.trim()) ? link.trim() : `https://${link.trim()}`);
+
+  // The Mise browser window hands the recipe (or a problem) back here.
+  onMount(() => {
+    if (isAndroid) return;
+    const offs = [
+      listen<{ recipe: Recipe; text: string }>('import-found', (e) => {
+        browsing = false;
+        saveDraft({ recipe: e.payload.recipe, source: e.payload.text });
+        goto('/edit?draft=1');
+      }),
+      listen<string>('import-failed', (e) => {
+        browsing = false;
+        linkError = e.payload;
+      }),
+      listen('import-closed', () => (browsing = false)),
+    ];
+    return () => offs.forEach((p) => p.then((off) => off()));
+  });
+
+  /** Open the page in a Mise window, where the person browses as usual. */
+  async function browse(focusOnly = false) {
+    linkError = '';
+    try {
+      await invoke('open_import_browser', { url: fullLink(), focusOnly });
+      browsing = true;
+    } catch (e) {
+      linkError = typeof e === 'string' ? e : String(e);
+    }
+  }
 
   /** A single web link and nothing else. */
   const isLink = (t: string) => /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(t.trim()) && !/\s/.test(t.trim());
@@ -26,7 +64,14 @@
       saveDraft({ recipe, source: text });
       goto('/edit?draft=1');
     } catch (e) {
-      linkError = typeof e === 'string' ? e : String(e);
+      const message = typeof e === 'string' ? e : String(e);
+      // Turned away, or no recipe in the page as sent: on the PC, open it in
+      // a Mise window instead (the recipe often appears once it's a browser).
+      if (!isAndroid && !message.includes("doesn't look like a web link")) {
+        fetching = false;
+        return browse();
+      }
+      linkError = message;
     } finally {
       fetching = false;
     }
@@ -88,12 +133,20 @@
         </label>
         <button class="btn btn-dark" type="submit" disabled={fetching || !link.trim()}>{fetching ? 'Fetching…' : 'Import'}</button>
       </form>
-      {#if linkError}
+      {#if browsing}
+        <div class="browsing" role="status">
+          <span class="pulse"></span>
+          <p>
+            <b>Opened in a Mise window.</b>
+            This site doesn't let apps read it directly. Find the recipe there: it comes in as soon as the page shows it.
+          </p>
+          <button class="btn" onclick={() => browse(true)}>Show window</button>
+        </div>
+      {:else if linkError}
         <div class="link-error">
           <p class="error">{linkError}</p>
-          <button class="btn" onclick={() => openUrl(/^https?:/i.test(link.trim()) ? link.trim() : `https://${link.trim()}`).catch(() => {})}>
-            <Icon name="link" size={16} /> Open the page
-          </button>
+          {#if !isAndroid}<button class="btn" onclick={() => browse()}><Icon name="link" size={16} /> Open in Mise</button>{/if}
+          <button class="btn" onclick={() => openUrl(fullLink()).catch(() => {})}>Open in your browser</button>
         </div>
       {/if}
 
@@ -292,5 +345,32 @@
   }
   .link-error .error {
     flex: 1 1 260px;
+  }
+  .browsing {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: var(--green-soft);
+    color: var(--green-text);
+  }
+  .browsing p {
+    flex: 1;
+    margin: 0;
+  }
+  .browsing .pulse {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--green);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.3;
+      transform: scale(0.75);
+    }
   }
 </style>
