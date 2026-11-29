@@ -29,6 +29,8 @@ pub struct Recipe {
     pub notes: String,
     /// Where it came from: "Paste", "Manual", a URL…
     pub source: String,
+    /// The signed-in person's heart, filled in locally from their own
+    /// favourites list. The copy stored with the shared recipe is not used.
     pub favourite: bool,
     /// Email of whoever added it. Empty until first synced.
     pub owner: String,
@@ -56,6 +58,18 @@ pub struct SyncRequest {
     /// Highest server sequence number this device has seen.
     pub since: i64,
     pub changes: Vec<SyncChange>,
+    /// This person's favourite changes the server hasn't had yet.
+    pub favourites: Vec<FavouriteChange>,
+}
+
+/// One person's heart on one recipe. Favourites are per person, kept apart
+/// from the shared recipe; newest change wins.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct FavouriteChange {
+    pub recipe_id: String,
+    pub favourite: bool,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -63,6 +77,8 @@ pub struct SyncRequest {
 pub struct SyncResponse {
     pub seq: i64,
     pub changes: Vec<SyncChange>,
+    /// All of the signed-in person's favourites (hearts and un-hearts).
+    pub favourites: Vec<FavouriteChange>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

@@ -10,6 +10,7 @@ pub mod model;
 pub mod parse;
 
 pub use model::{
+    FavouriteChange,
     LoginResponse, Recipe, RecipeComponent, RecipeStep, RecipeSummary, ServerConfig, SyncChange, SyncRequest,
     SyncResponse, UserInfo,
 };

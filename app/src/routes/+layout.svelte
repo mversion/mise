@@ -22,6 +22,7 @@
 
   const nav = [
     { href: '/', label: 'Recipes', icon: 'book', match: () => onLibrary && !kind && !fav },
+    { href: '/?kind=food', label: 'Food', icon: 'utensils', match: () => onLibrary && kind === 'food' },
     { href: '/?kind=drink', label: 'Drinks', icon: 'glass', match: () => onLibrary && kind === 'drink' },
     { href: '/?fav=1', label: 'Favourites', icon: 'heart', match: () => onLibrary && fav },
   ];

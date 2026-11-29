@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use mise_core::{Recipe, RecipeSummary, SyncChange};
+use mise_core::{FavouriteChange, Recipe, RecipeSummary, SyncChange};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 
@@ -43,7 +43,16 @@ CREATE VIRTUAL TABLE IF NOT EXISTS recipe_fts USING fts5(
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS media_sync (name TEXT PRIMARY KEY, uploaded INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS favs (
+  recipe_id TEXT PRIMARY KEY,
+  fav INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  dirty INTEGER NOT NULL DEFAULT 1
+);
 ";
+
+/// Is this recipe one of the signed-in person's favourites? (SQL, for `r`.)
+const IS_FAV: &str = "EXISTS (SELECT 1 FROM favs f WHERE f.recipe_id = r.id AND f.fav = 1)";
 
 /// Quote a user's word for FTS5 and make it a prefix match ("garl" finds garlic).
 fn term(word: &str) -> Option<String> {
@@ -74,6 +83,17 @@ impl Db {
         let has_dirty: bool = conn.query_row("SELECT count(*) FROM pragma_table_info('recipes') WHERE name = 'dirty'", [], |r| r.get::<_, i64>(0))? > 0;
         if !has_dirty {
             conn.execute_batch("ALTER TABLE recipes ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1")?;
+        }
+        // v3: favourites moved from the shared recipe to a per-person list.
+        // Hearts already here become this person's, to be sent on next sync.
+        let migrated: bool = conn.query_row("SELECT count(*) FROM meta WHERE key = 'favs_v1'", [], |r| r.get::<_, i64>(0))? > 0;
+        if !migrated {
+            conn.execute(
+                "INSERT OR IGNORE INTO favs (recipe_id, fav, updated_at, dirty)
+                 SELECT id, 1, ?1, 1 FROM recipes WHERE deleted = 0 AND (favourite = 1 OR json_extract(doc, '$.favourite') = 1)",
+                [now_ms()],
+            )?;
+            conn.execute("INSERT INTO meta (key, value) VALUES ('favs_v1', '1')", [])?;
         }
         Ok(Db(Mutex::new(conn)))
     }
@@ -115,9 +135,72 @@ impl Db {
 
     pub fn get(&self, id: &str) -> rusqlite::Result<Option<Recipe>> {
         let c = self.0.lock().unwrap();
-        let doc: Option<String> =
-            c.query_row("SELECT doc FROM recipes WHERE id = ?1 AND deleted = 0", [id], |r| r.get(0)).optional()?;
-        Ok(doc.and_then(|d| serde_json::from_str(&d).ok()))
+        let row: Option<(String, bool)> = c
+            .query_row(&format!("SELECT r.doc, {IS_FAV} FROM recipes r WHERE r.id = ?1 AND r.deleted = 0"), [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        Ok(row.and_then(|(d, fav)| {
+            let mut r: Recipe = serde_json::from_str(&d).ok()?;
+            r.favourite = fav;
+            Some(r)
+        }))
+    }
+
+    /// Heart or un-heart a recipe for the signed-in person.
+    pub fn set_favourite(&self, id: &str, favourite: bool) -> rusqlite::Result<()> {
+        let c = self.0.lock().unwrap();
+        c.execute(
+            "INSERT INTO favs (recipe_id, fav, updated_at, dirty) VALUES (?1, ?2, ?3, 1)
+             ON CONFLICT(recipe_id) DO UPDATE SET fav = excluded.fav, updated_at = excluded.updated_at, dirty = 1",
+            params![id, favourite, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    /// Favourite changes the server hasn't had yet.
+    pub fn dirty_favourites(&self) -> rusqlite::Result<Vec<FavouriteChange>> {
+        let c = self.0.lock().unwrap();
+        let mut stmt = c.prepare("SELECT recipe_id, fav, updated_at FROM favs WHERE dirty = 1")?;
+        let rows = stmt.query_map([], |r| Ok(FavouriteChange { recipe_id: r.get(0)?, favourite: r.get(1)?, updated_at: r.get(2)? }))?;
+        rows.collect()
+    }
+
+    /// The server's list of this person's favourites. Sent changes become
+    /// clean; a newer local change not yet sent is kept. Returns how many changed.
+    pub fn apply_favourites(&self, sent: &[FavouriteChange], remote: &[FavouriteChange]) -> rusqlite::Result<usize> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        for f in sent {
+            tx.execute("UPDATE favs SET dirty = 0 WHERE recipe_id = ?1 AND updated_at = ?2", params![f.recipe_id, f.updated_at])?;
+        }
+        let mut changed = 0;
+        for f in remote {
+            let local: Option<(bool, i64, bool)> = tx
+                .query_row("SELECT fav, updated_at, dirty FROM favs WHERE recipe_id = ?1", [&f.recipe_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .optional()?;
+            let take = match local {
+                None => true,
+                Some((fav, at, dirty)) => (!dirty || f.updated_at > at) && (fav != f.favourite || at != f.updated_at || dirty),
+            };
+            if take {
+                tx.execute(
+                    "INSERT INTO favs (recipe_id, fav, updated_at, dirty) VALUES (?1, ?2, ?3, 0)
+                     ON CONFLICT(recipe_id) DO UPDATE SET fav = excluded.fav, updated_at = excluded.updated_at, dirty = 0",
+                    params![f.recipe_id, f.favourite, f.updated_at],
+                )?;
+                if local.map(|l| l.0) != Some(f.favourite) {
+                    changed += 1;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    /// Another person signed in on this device: their favourites come from the server.
+    pub fn clear_favourites(&self) -> rusqlite::Result<()> {
+        let c = self.0.lock().unwrap();
+        c.execute("DELETE FROM favs", [])?;
+        Ok(())
     }
 
     pub fn delete(&self, id: &str) -> rusqlite::Result<()> {
@@ -248,7 +331,7 @@ impl Db {
         positive.extend(ingredient_terms(&q.with));
         let negative = ingredient_terms(&q.without);
 
-        let mut sql = String::from("SELECT r.doc FROM recipes r");
+        let mut sql = format!("SELECT r.doc, {IS_FAV} FROM recipes r");
         let mut args: Vec<String> = Vec::new();
         if !positive.is_empty() {
             sql.push_str(" JOIN recipe_fts ON recipe_fts.id = r.id AND recipe_fts MATCH ?");
@@ -260,7 +343,7 @@ impl Db {
             args.push(q.kind.clone());
         }
         if q.favourites {
-            sql.push_str(" AND r.favourite = 1");
+            sql.push_str(&format!(" AND {IS_FAV}"));
         }
         if !negative.is_empty() {
             sql.push_str(" AND r.id NOT IN (SELECT id FROM recipe_fts WHERE recipe_fts MATCH ?)");
@@ -275,10 +358,12 @@ impl Db {
 
         let c = self.0.lock().unwrap();
         let mut stmt = c.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| row.get::<_, String>(0))?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)))?;
         let mut out = Vec::new();
-        for doc in rows {
-            if let Ok(r) = serde_json::from_str::<Recipe>(&doc?) {
+        for row in rows {
+            let (doc, fav) = row?;
+            if let Ok(mut r) = serde_json::from_str::<Recipe>(&doc) {
+                r.favourite = fav;
                 out.push(r.summary());
             }
         }
@@ -335,6 +420,59 @@ mod tests {
         db.mark_clean(&ch.id, 1000).unwrap();
         assert!(db.apply_remote(&gone).unwrap());
         assert!(db.get(&ch.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn favourites_are_local_to_the_person() {
+        let db = db_with(&["Pancakes\n\n2 eggs\n\nWhisk", "Margarita\n\n50 ml tequila\n25 ml lime juice\n\nShake"]);
+        let favs = |db: &Db| db.search(&SearchQuery { favourites: true, ..Default::default() }).unwrap().into_iter().map(|s| s.title).collect::<Vec<_>>();
+        assert!(favs(&db).is_empty());
+        db.set_favourite("r0", true).unwrap();
+        assert_eq!(favs(&db), vec!["Pancakes"]);
+        assert!(db.get("r0").unwrap().unwrap().favourite);
+        // A heart stored in the shared recipe (someone else's, or old) doesn't count.
+        let mut m = db.get("r1").unwrap().unwrap();
+        m.favourite = true;
+        db.save(&m).unwrap();
+        assert_eq!(favs(&db), vec!["Pancakes"]);
+
+        // Sync: the sent change is clean; the server's list fills in the rest.
+        let sent = db.dirty_favourites().unwrap();
+        assert_eq!(sent.len(), 1);
+        let remote = vec![sent[0].clone(), FavouriteChange { recipe_id: "r1".into(), favourite: true, updated_at: 1 }];
+        assert_eq!(db.apply_favourites(&sent, &remote).unwrap(), 1);
+        assert!(db.dirty_favourites().unwrap().is_empty());
+        assert_eq!(favs(&db).len(), 2);
+        // An unsent local un-heart beats an older server heart.
+        db.set_favourite("r1", false).unwrap();
+        db.apply_favourites(&[], &remote).unwrap();
+        assert_eq!(favs(&db), vec!["Pancakes"]);
+    }
+
+    #[test]
+    fn old_hearts_move_to_the_person_once() {
+        let dir = std::env::temp_dir().join(format!("mise-favs-{}", now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.db");
+        {
+            let db = Db::open(&path).unwrap();
+            let mut r = Recipe::from_parsed(parse_recipe("Pancakes\n\n2 eggs\n\nWhisk"));
+            r.id = "r0".into();
+            r.favourite = true;
+            db.save(&r).unwrap();
+            // Pretend this database predates the per-person list.
+            let c = db.0.lock().unwrap();
+            c.execute("DELETE FROM favs", []).unwrap();
+            c.execute("DELETE FROM meta WHERE key = 'favs_v1'", []).unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert!(db.get("r0").unwrap().unwrap().favourite);
+        assert_eq!(db.dirty_favourites().unwrap().len(), 1);
+        db.set_favourite("r0", false).unwrap();
+        drop(db);
+        // Opening again doesn't bring it back.
+        assert!(!Db::open(&path).unwrap().get("r0").unwrap().unwrap().favourite);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

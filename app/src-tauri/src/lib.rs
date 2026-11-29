@@ -70,10 +70,8 @@ fn delete_recipe(app: tauri::AppHandle, state: State<AppState>, id: String) -> R
 
 #[tauri::command]
 fn set_favourite(app: tauri::AppHandle, state: State<AppState>, id: String, favourite: bool) -> Res<()> {
-    let Some(mut r) = state.db.get(&id).map_err(err)? else { return Err("recipe not found".into()) };
-    r.favourite = favourite;
-    r.updated_at = now_ms();
-    state.db.save(&r).map_err(err)?;
+    // Only this person's list changes; the shared recipe is left alone.
+    state.db.set_favourite(&id, favourite).map_err(err)?;
     kick(&app);
     Ok(())
 }

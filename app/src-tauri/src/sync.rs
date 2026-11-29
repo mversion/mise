@@ -123,6 +123,10 @@ async fn finish_login(app: &AppHandle, resp: reqwest::Response) -> Result<SyncSt
     if previous != login.user.email {
         // Different account (or first sign-in): fetch everything.
         set_meta(app, "last_seq", "0");
+        if !previous.is_empty() {
+            // Someone else's hearts: theirs come from the server.
+            let _ = app.state::<AppState>().db.clear_favourites();
+        }
     }
     app.state::<Syncer>().kick.notify_one();
     Ok(status(app))
@@ -229,7 +233,9 @@ async fn run(app: &AppHandle, token: &str) -> Result<usize, SyncError> {
 
     let changes = state.db.dirty_changes()?;
     let sent: Vec<(String, i64)> = changes.iter().map(|c| (c.id.clone(), c.updated_at)).collect();
-    let resp = syncer.http.post(format!("{base}/api/sync")).bearer_auth(token).json(&SyncRequest { since, changes }).send().await?;
+    let favourites = state.db.dirty_favourites()?;
+    let request = SyncRequest { since, changes, favourites: favourites.clone() };
+    let resp = syncer.http.post(format!("{base}/api/sync")).bearer_auth(token).json(&request).send().await?;
     let resp: SyncResponse = check(resp).await?.json().await?;
 
     for (id, at) in &sent {
@@ -242,6 +248,7 @@ async fn run(app: &AppHandle, token: &str) -> Result<usize, SyncError> {
         }
     }
     set_meta(app, "last_seq", &resp.seq.to_string());
+    pulled += state.db.apply_favourites(&favourites, &resp.favourites)?;
 
     // Who's in the household, for "added by" on recipes.
     if let Ok(r) = syncer.http.get(format!("{base}/api/household")).bearer_auth(token).send().await {

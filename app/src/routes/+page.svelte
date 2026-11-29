@@ -60,7 +60,7 @@
 
   let filtering = $derived(!!text.trim() || withIng.length > 0 || without.length > 0);
   let heading = $derived(
-    favourites ? 'Favourites' : kind === 'drink' ? 'What are we pouring?' : 'What are we making?',
+    favourites ? 'Favourites' : kind === 'drink' ? 'What are we pouring?' : kind === 'food' ? 'What are we cooking?' : 'What are we making?',
   );
   let countLabel = $derived(
     `${results.length} ${kind === 'drink' ? (results.length === 1 ? 'drink' : 'drinks') : kind === 'food' ? (results.length === 1 ? 'dish' : 'dishes') : results.length === 1 ? 'recipe' : 'recipes'}`,

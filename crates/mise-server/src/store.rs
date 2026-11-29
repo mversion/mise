@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use mise_core::{Recipe, SyncChange, UserInfo};
+use mise_core::{FavouriteChange, Recipe, SyncChange, UserInfo};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
@@ -41,6 +41,13 @@ CREATE TABLE IF NOT EXISTS revisions (
   updated_at INTEGER NOT NULL,
   saved_by TEXT NOT NULL,
   saved_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS favourites (
+  email TEXT NOT NULL,
+  recipe_id TEXT NOT NULL,
+  favourite INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (email, recipe_id)
 );
 CREATE TABLE IF NOT EXISTS media (
   name TEXT PRIMARY KEY,
@@ -128,6 +135,31 @@ impl Store {
 
     /// Apply one device's changes (newest edit wins) and return everything
     /// this user may see that changed after `since`, plus the new high-water mark.
+    /// Take one person's favourite changes (newest wins per recipe) and
+    /// return their whole list.
+    pub fn sync_favourites(&self, email: &str, changes: Vec<FavouriteChange>) -> rusqlite::Result<Vec<FavouriteChange>> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        for f in changes {
+            if f.recipe_id.is_empty() || f.recipe_id.len() > 64 {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO favourites (email, recipe_id, favourite, updated_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(email, recipe_id) DO UPDATE SET favourite = excluded.favourite, updated_at = excluded.updated_at
+                 WHERE excluded.updated_at > favourites.updated_at",
+                params![email, f.recipe_id, f.favourite, f.updated_at],
+            )?;
+        }
+        let out = {
+            let mut stmt = tx.prepare("SELECT recipe_id, favourite, updated_at FROM favourites WHERE email = ?1")?;
+            let rows = stmt.query_map([email], |r| Ok(FavouriteChange { recipe_id: r.get(0)?, favourite: r.get(1)?, updated_at: r.get(2)? }))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        tx.commit()?;
+        Ok(out)
+    }
+
     pub fn sync(&self, email: &str, since: i64, changes: Vec<SyncChange>) -> rusqlite::Result<(i64, Vec<SyncChange>)> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
@@ -272,6 +304,20 @@ mod tests {
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].doc.as_ref().unwrap().title, "Focaccia v2");
         assert_eq!(back[0].doc.as_ref().unwrap().owner, "me@x");
+    }
+
+    #[test]
+    fn favourites_are_per_person() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        let fav = |id: &str, on: bool, at: i64| FavouriteChange { recipe_id: id.into(), favourite: on, updated_at: at };
+        assert_eq!(s.sync_favourites("me@x", vec![fav("a", true, 10), fav("b", true, 10)]).unwrap().len(), 2);
+        // Hers are her own.
+        assert_eq!(s.sync_favourites("her@x", vec![fav("a", true, 5)]).unwrap(), vec![fav("a", true, 5)]);
+        // Newest wins; an older change from another device is ignored.
+        s.sync_favourites("me@x", vec![fav("a", false, 20)]).unwrap();
+        let mine = s.sync_favourites("me@x", vec![fav("a", true, 15)]).unwrap();
+        assert!(mine.contains(&fav("a", false, 20)));
+        assert_eq!(s.sync_favourites("her@x", vec![]).unwrap(), vec![fav("a", true, 5)]);
     }
 
     #[test]
