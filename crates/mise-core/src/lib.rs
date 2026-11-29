@@ -8,12 +8,14 @@
 
 pub mod model;
 pub mod parse;
+pub mod web;
 
 pub use model::{
     FavouriteChange,
     LoginResponse, Recipe, RecipeComponent, RecipeStep, RecipeSummary, ServerConfig, SyncChange, SyncRequest,
     SyncResponse, UserInfo,
 };
+pub use web::{WebRecipe, recipe_from_html};
 pub use parse::{
     Component, Ingredient, Link, ParsedRecipe, Quantity, Repeat, Step, Temperature, Timer,
     parse_ingredient, parse_recipe, parse_step,

@@ -105,6 +105,7 @@
     model && model.components.length > 1 ? model.components.filter((c) => /^ingredients( \d+)?$/i.test(c.name.trim()) || !c.name.trim()) : [],
   );
   let photo = $derived(photoUrl(base.photo));
+  let sourceLabel = $derived(base.source.startsWith('http') ? 'From the website' : 'What you pasted');
 
   async function remove() {
     if (!base.id) return;
@@ -173,8 +174,8 @@
 
     <div class="cols">
       {#if source}
-        <aside class="source" aria-label="What you pasted">
-          <h2 class="section-label">What you pasted</h2>
+        <aside class="source" aria-label={sourceLabel}>
+          <h2 class="section-label">{sourceLabel}</h2>
           <pre>{source}</pre>
         </aside>
       {/if}

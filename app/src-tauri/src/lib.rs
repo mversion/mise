@@ -1,6 +1,7 @@
 mod db;
 mod sync;
 mod update;
+mod web_import;
 
 use std::path::PathBuf;
 
@@ -331,7 +332,8 @@ pub fn run() {
             update::latest_release,
             update::download_release,
             update::desktop_update_check,
-            update::desktop_update_install
+            update::desktop_update_install,
+            web_import::import_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

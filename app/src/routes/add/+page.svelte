@@ -4,11 +4,33 @@
   import { api } from '$lib/api';
   import { htmlToText, readClipboard } from '$lib/html-to-text';
   import { saveDraft } from '$lib/draft';
+  import { openUrl } from '@tauri-apps/plugin-opener';
 
   let box: HTMLDivElement | undefined = $state();
   let text = $state('');
   let busy = $state(false);
   let error = $state('');
+  let link = $state('');
+  let fetching = $state(false);
+  let linkError = $state('');
+
+  /** A single web link and nothing else. */
+  const isLink = (t: string) => /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(t.trim()) && !/\s/.test(t.trim());
+
+  async function importLink(url = link) {
+    if (!url.trim()) return;
+    fetching = true;
+    linkError = '';
+    try {
+      const { recipe, text } = await api.importUrl(url);
+      saveDraft({ recipe, source: text });
+      goto('/edit?draft=1');
+    } catch (e) {
+      linkError = typeof e === 'string' ? e : String(e);
+    } finally {
+      fetching = false;
+    }
+  }
 
   function onPaste(e: ClipboardEvent) {
     e.preventDefault();
@@ -24,6 +46,11 @@
 
   async function structure() {
     if (!text.trim()) return;
+    // A link pasted into the box: fetch the page instead.
+    if (isLink(text)) {
+      link = text.trim();
+      return importLink(link);
+    }
     busy = true;
     error = '';
     try {
@@ -46,7 +73,31 @@
 
   <div class="cols">
     <section class="paste-col" aria-label="Paste a recipe">
-      <h2 class="section-label">Paste it</h2>
+      <h2 class="section-label">From a website</h2>
+      <form
+        class="link-row"
+        onsubmit={(e) => {
+          e.preventDefault();
+          importLink();
+        }}
+      >
+        <label class="link-box">
+          <Icon name="link" size={18} />
+          <span class="sr-only">Recipe link</span>
+          <input type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a recipe link, e.g. https://…" bind:value={link} />
+        </label>
+        <button class="btn btn-dark" type="submit" disabled={fetching || !link.trim()}>{fetching ? 'Fetching…' : 'Import'}</button>
+      </form>
+      {#if linkError}
+        <div class="link-error">
+          <p class="error">{linkError}</p>
+          <button class="btn" onclick={() => openUrl(/^https?:/i.test(link.trim()) ? link.trim() : `https://${link.trim()}`).catch(() => {})}>
+            <Icon name="link" size={16} /> Open the page
+          </button>
+        </div>
+      {/if}
+
+      <h2 class="section-label or">Or paste it</h2>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         bind:this={box}
@@ -79,7 +130,7 @@
       </ol>
       <div class="other">
         <a class="btn" href="/edit"><Icon name="edit" size={18} /> Type it in instead</a>
-        <p class="muted small">Website links, YouTube and imports from Claude come later.</p>
+        <p class="muted small">Links work for most recipe sites (they publish the recipe for search engines); if one doesn't, copy the recipe and paste it.</p>
       </div>
     </aside>
   </div>
@@ -194,5 +245,52 @@
   }
   .error {
     color: var(--accent-text);
+    margin: 0;
+  }
+  .link-row {
+    display: flex;
+    gap: 10px;
+  }
+  .link-box {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 52px;
+    padding: 0 16px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1.5px solid var(--line);
+    color: var(--muted);
+  }
+  .link-box:focus-within {
+    border-color: #9aa1a8;
+  }
+  .link-box input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 15px;
+    color: var(--ink);
+  }
+  .link-row .btn {
+    height: 52px;
+    padding: 0 22px;
+  }
+  .or {
+    margin-top: 10px;
+  }
+  .link-error {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .link-error .error {
+    flex: 1 1 260px;
   }
 </style>

@@ -31,7 +31,7 @@ npx tauri build --debug --no-bundle
 - `/` library: search as you type (titles, ingredients, tags, steps), with/without ingredient filters, food/drinks
 - `/recipe?id=` recipe: batches ×1–4 scale quantities, timer chips, video, photo
 - `/cook?id=` cook mode: before-you-start checklist, one step at a time, rounds for repeated steps, timers
-- `/add` paste → Structure it → `/edit?draft=1` to check and save
+- `/add` a recipe link (reads the schema.org recipe data most sites publish, downloads the photo) or paste → Structure it → `/edit?draft=1` to check and save
 - `/edit?id=` editor: words only; quantities, timers and temperatures are re-read on save
 
 ## Build (Android)

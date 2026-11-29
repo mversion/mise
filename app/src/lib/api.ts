@@ -5,6 +5,7 @@ export const api = {
   list: (query: SearchQuery) => invoke<RecipeSummary[]>('list_recipes', { query }),
   get: (id: string) => invoke<Recipe | null>('get_recipe', { id }),
   parse: (text: string) => invoke<Recipe>('parse_pasted', { text }),
+  importUrl: (url: string) => invoke<{ recipe: Recipe; text: string }>('import_url', { url }),
   save: (recipe: Recipe) => invoke<Recipe>('save_recipe', { recipe }),
   remove: (id: string) => invoke<void>('delete_recipe', { id }),
   favourite: (id: string, favourite: boolean) => invoke<void>('set_favourite', { id, favourite }),
