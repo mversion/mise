@@ -58,6 +58,11 @@ try {
   Copy-Item 'src-tauri\android-src\*.kt' $javaDir -Force
   Copy-Item 'src-tauri\android-src\mise.pro' 'src-tauri\gen\android\app\mise.pro' -Force
 
+  # Launcher icons: adaptive foreground + gradient background, made from
+  # icons/source-1024.png (see icons/android). gen/ keeps Tauri's defaults.
+  $res = 'src-tauri\gen\android\app\src\main\res'
+  Copy-Item 'src-tauri\icons\android\*' $res -Recurse -Force
+
   # Manifest: exact alarms + full-screen alarm permission, and the alarm
   # receiver and lock-screen activity. Each block is added once.
   $manifest = 'src-tauri\gen\android\app\src\main\AndroidManifest.xml'
