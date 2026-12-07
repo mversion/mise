@@ -4,6 +4,8 @@
   import { timeAgo } from '$lib/format';
   import { isAndroid } from '$lib/timers.svelte';
   import { updates } from '$lib/update.svelte';
+  import { lan } from '$lib/lan.svelte';
+  import WifiSync from '$lib/WifiSync.svelte';
 
   let server = $state(sync.status?.server ?? '');
   let config = $state<ServerConfig | null>(null);
@@ -25,7 +27,13 @@
       configError = String(e);
     }
   }
-  loadConfig();
+  let configLoaded = false;
+  $effect(() => {
+    if (sync.status?.server_build && !configLoaded) {
+      configLoaded = true;
+      loadConfig();
+    }
+  });
 
   async function run(fn: () => Promise<void>) {
     busy = true;
@@ -57,8 +65,13 @@
 </script>
 
 <div class="wrap">
-  <h1>Account and sync</h1>
+  <h1>{sync.status?.server_build ? 'Account and sync' : 'Sync'}</h1>
 
+  {#if sync.status && !sync.status.server_build}
+    <WifiSync />
+  {/if}
+
+  {#if sync.status?.server_build}
   <section class="card">
     {#if sync.status?.signed_in}
       <div class="who">
@@ -122,6 +135,7 @@
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </section>
+  {/if}
 
   <section class="card">
     <h2>App</h2>
@@ -141,6 +155,16 @@
     </div>
   </section>
 
+  {#if sync.status?.server_build}
+  {#if lan.status?.paired}
+    <WifiSync />
+  {:else}
+    <details class="more">
+      <summary>Sync over Wi-Fi instead</summary>
+      <WifiSync />
+    </details>
+  {/if}
+
   <section class="card">
     <h2>Server</h2>
     <form
@@ -159,6 +183,7 @@
       <p class="muted small">Connected. If the new address doesn't know your sign-in, you'll be asked to sign in again.</p>
     {/if}
   </section>
+  {/if}
 </div>
 
 <style>
@@ -293,6 +318,12 @@
   .error {
     color: var(--accent-text);
     font-weight: 600;
+  }
+  .more summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-weight: 600;
+    padding: 4px 0 12px;
   }
   .dev {
     padding-top: 12px;

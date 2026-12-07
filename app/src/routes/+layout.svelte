@@ -8,6 +8,7 @@
   import { fmtClock } from '$lib/format';
   import { loadMediaDir } from '$lib/api';
   import { sync } from '$lib/sync.svelte';
+  import { lan } from '$lib/lan.svelte';
   import { updates } from '$lib/update.svelte';
 
   let { children } = $props();
@@ -19,6 +20,12 @@
   let kind = $derived(page.url.searchParams.get('kind') ?? '');
   let fav = $derived(page.url.searchParams.get('fav') === '1');
   let onLibrary = $derived(path === '/');
+  // Wi-Fi sync, when this device isn't signed in to a server.
+  let wifi = $derived(!sync.status?.signed_in && lan.status?.paired ? lan.status : null);
+  let wifiState = $derived(wifi?.syncing ? 'syncing' : lan.online.length ? 'ok' : 'idle');
+  let wifiText = $derived(
+    wifi?.syncing ? 'Syncing…' : lan.online.length ? `With ${lan.online.map((p) => p.name).join(', ')}` : 'Looking for your devices',
+  );
 
   const nav = [
     { href: '/', label: 'Recipes', icon: 'book', match: () => onLibrary && !kind && !fav },
@@ -69,11 +76,17 @@
               {sync.status.state === 'syncing' ? 'Syncing…' : sync.status.state === 'ok' ? 'Synced' : sync.status.state === 'offline' ? 'Offline, saved here' : sync.status.state === 'error' ? 'Sync problem' : 'Signed in'}
             </div>
           </div>
+        {:else if wifi}
+          <span class="avatar">{(wifi.name || '?').slice(0, 1).toUpperCase()}</span>
+          <div class="device-text">
+            <div class="device-title">{wifi.name}</div>
+            <div class="device-sub"><span class="dot" data-state={wifiState}></span>{wifiText}</div>
+          </div>
         {:else}
           <span class="dot"></span>
           <div class="device-text">
             <div class="device-title">On this device only</div>
-            <div class="device-sub">Sign in to sync and share</div>
+            <div class="device-sub">{sync.status?.server_build ? 'Sign in to sync and share' : 'Pair your devices to sync'}</div>
           </div>
         {/if}
       </a>
@@ -129,10 +142,12 @@
       <a class="tab" class:active={path === '/settings'} href="/settings">
         {#if sync.status?.signed_in}
           <span class="tab-avatar">{(sync.status.name || sync.status.email).slice(0, 1).toUpperCase()}<span class="tab-dot" data-state={sync.status.state}></span></span>
+        {:else if wifi}
+          <span class="tab-avatar">{(wifi.name || '?').slice(0, 1).toUpperCase()}<span class="tab-dot" data-state={wifiState}></span></span>
         {:else}
           <Icon name="repeat" size={22} />
         {/if}
-        <span>Account</span>
+        <span>{sync.status?.server_build ? 'Account' : 'Sync'}</span>
       </a>
     </nav>
   </div>
@@ -518,6 +533,16 @@
   .device-sub {
     font-size: 12px;
     color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .device-sub .dot {
+    flex: none;
   }
   .content {
     flex: 1;

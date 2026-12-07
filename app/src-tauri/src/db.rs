@@ -271,6 +271,85 @@ impl Db {
         Ok(true)
     }
 
+    /// Every shared (not private) recipe here, with its version, for
+    /// another device on the Wi-Fi to compare with. Deletions included.
+    pub fn peer_manifest(&self) -> rusqlite::Result<Vec<(String, i64, bool)>> {
+        let c = self.0.lock().unwrap();
+        let mut stmt = c.prepare("SELECT id, updated_at, deleted FROM recipes WHERE COALESCE(json_extract(doc, '$.private'), 0) = 0")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        rows.collect()
+    }
+
+    /// These recipes, whole, for another device (private ones never go).
+    pub fn peer_changes(&self, ids: &[String]) -> rusqlite::Result<Vec<SyncChange>> {
+        let c = self.0.lock().unwrap();
+        let mut stmt = c.prepare("SELECT doc, updated_at, deleted FROM recipes WHERE id = ?1 AND COALESCE(json_extract(doc, '$.private'), 0) = 0")?;
+        let mut out = Vec::new();
+        for id in ids {
+            let row: Option<(String, i64, bool)> = stmt.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+            if let Some((doc, updated_at, deleted)) = row {
+                let doc = if deleted { None } else { serde_json::from_str::<Recipe>(&doc).ok() };
+                out.push(SyncChange { id: id.clone(), updated_at, deleted, doc });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Take a recipe from another device on the Wi-Fi: only if it's new here
+    /// or newer than ours, and never over a recipe that's private here.
+    /// Marked dirty, so a build that also syncs with a server passes it on.
+    pub fn apply_peer(&self, ch: &SyncChange) -> rusqlite::Result<bool> {
+        if ch.id.is_empty() || ch.id.len() > 64 {
+            return Ok(false);
+        }
+        let local: Option<(i64, bool)> = {
+            let c = self.0.lock().unwrap();
+            c.query_row(
+                "SELECT updated_at, COALESCE(json_extract(doc, '$.private'), 0) FROM recipes WHERE id = ?1",
+                [&ch.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+        };
+        if let Some((at, private)) = local {
+            if private || ch.updated_at <= at {
+                return Ok(false);
+            }
+        }
+        match (&ch.doc, ch.deleted) {
+            (Some(doc), false) => {
+                if doc.private {
+                    return Ok(false);
+                }
+                let mut r = doc.clone();
+                r.id = ch.id.clone();
+                r.updated_at = ch.updated_at;
+                r.favourite = false;
+                self.write(&r, true)?;
+            }
+            _ => {
+                if local.is_none() {
+                    return Ok(false);
+                }
+                let c = self.0.lock().unwrap();
+                c.execute("UPDATE recipes SET deleted = 1, dirty = 1, updated_at = ?2 WHERE id = ?1", params![ch.id, ch.updated_at])?;
+                c.execute("DELETE FROM recipe_fts WHERE id = ?1", [&ch.id])?;
+            }
+        }
+        Ok(true)
+    }
+
+    /// Photo file names used by live shared recipes (what other devices may ask for).
+    pub fn shared_photos(&self) -> rusqlite::Result<Vec<String>> {
+        let c = self.0.lock().unwrap();
+        let mut stmt = c.prepare(
+            "SELECT json_extract(doc, '$.photo') FROM recipes WHERE deleted = 0 AND json_extract(doc, '$.photo') IS NOT NULL
+             AND COALESCE(json_extract(doc, '$.private'), 0) = 0",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.collect()
+    }
+
     /// Photo file names used by live recipes.
     pub fn photos(&self) -> rusqlite::Result<Vec<String>> {
         let c = self.0.lock().unwrap();
@@ -420,6 +499,53 @@ mod tests {
         db.mark_clean(&ch.id, 1000).unwrap();
         assert!(db.apply_remote(&gone).unwrap());
         assert!(db.get(&ch.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn peers_swap_newest_and_keep_private() {
+        let a = db_with(&["Pancakes
+
+2 eggs
+
+Whisk", "Secret sauce
+
+1 tbsp miso
+
+Stir"]);
+        let mut secret = a.get("r1").unwrap().unwrap();
+        secret.private = true;
+        a.save(&secret).unwrap();
+        // Only the shared recipe is offered.
+        let m = a.peer_manifest().unwrap();
+        assert_eq!(m.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(), vec!["r0"]);
+        assert!(a.peer_changes(&["r1".into()]).unwrap().is_empty());
+
+        let b = Db::open(Path::new(":memory:")).unwrap();
+        let sent = a.peer_changes(&["r0".into()]).unwrap();
+        assert!(b.apply_peer(&sent[0]).unwrap());
+        assert_eq!(b.get("r0").unwrap().unwrap().title, "Pancakes");
+        // The same version again, or an older one: nothing happens.
+        assert!(!b.apply_peer(&sent[0]).unwrap());
+        let mut older = sent[0].clone();
+        older.updated_at -= 1;
+        older.doc.as_mut().unwrap().title = "Old".into();
+        assert!(!b.apply_peer(&older).unwrap());
+        // A newer edit and then a deletion travel.
+        let mut newer = sent[0].clone();
+        newer.updated_at += 10;
+        newer.doc.as_mut().unwrap().title = "Fluffy pancakes".into();
+        assert!(b.apply_peer(&newer).unwrap());
+        assert_eq!(b.get("r0").unwrap().unwrap().title, "Fluffy pancakes");
+        let gone = SyncChange { id: "r0".into(), updated_at: newer.updated_at + 1, deleted: true, doc: None };
+        assert!(b.apply_peer(&gone).unwrap());
+        assert!(b.get("r0").unwrap().is_none());
+        assert_eq!(b.peer_manifest().unwrap(), vec![("r0".to_string(), newer.updated_at + 1, true)]);
+        // Never over a recipe that's private here.
+        let mut over = a.peer_changes(&["r0".into()]).unwrap().remove(0);
+        over.id = "r1".into();
+        over.updated_at = i64::MAX / 2;
+        assert!(!a.apply_peer(&over).unwrap());
+        assert_eq!(a.get("r1").unwrap().unwrap().title, "Secret sauce");
     }
 
     #[test]

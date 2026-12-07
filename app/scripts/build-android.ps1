@@ -15,8 +15,17 @@
 # "Update" banner when it sees a higher version code. A copy of each release
 # also goes to \\192.168.68.9\Backups\mise-releases.
 
-param([switch]$Install, [switch]$Release, [switch]$Publish)
+#
+# -Public (with -Release) builds the version for everyone else: no server,
+# sync over Wi-Fi only, updates from GitHub. It goes to dist-android\public
+# as mise-<code>.apk + latest-android.json, for publish-github.ps1.
+
+param([switch]$Install, [switch]$Release, [switch]$Publish, [switch]$Public)
 if ($Publish -and -not $Release) { throw '-Publish needs -Release' }
+if ($Public -and -not $Release) { throw '-Public needs -Release' }
+if ($Public -and $Publish) { throw '-Public builds go to GitHub with publish-github.ps1, not -Publish' }
+# The household server is built in; public builds have none.
+if ($Public) { Remove-Item Env:MISE_SERVER -ErrorAction SilentlyContinue } else { $env:MISE_SERVER = 'https://recipes.mversion.com' }
 $ErrorActionPreference = 'Stop'
 
 $src   = Resolve-Path "$PSScriptRoot\..\.."          # recipe-app
@@ -66,6 +75,15 @@ try {
   if ($xml -notmatch 'REQUEST_INSTALL_PACKAGES') {
     $perms = @'
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+'@
+    $xml = $xml -replace '(<manifest[^>]*>)', "`$1`n$perms"
+  }
+  if ($xml -notmatch 'CHANGE_WIFI_MULTICAST_STATE') {
+    # Wi-Fi sync: find and talk to the household's other devices.
+    $perms = @'
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 '@
     $xml = $xml -replace '(<manifest[^>]*>)', "`$1`n$perms"
   }
@@ -145,10 +163,27 @@ try {
          Where-Object { $_.Directory.Name -eq $flavour } |
          Sort-Object LastWriteTime | Select-Object -Last 1
   if (-not $apk) { throw "no $flavour APK found" }
-  $out = Join-Path $src 'app\dist-android'
+  $out = Join-Path $src $(if ($Public) { 'app\dist-android\public' } else { 'app\dist-android' })
   New-Item -ItemType Directory -Force $out | Out-Null
   Copy-Item $apk.FullName (Join-Path $out $name) -Force
   Write-Host "APK: $out\$name"
+
+  if ($Public) {
+    # Release files for GitHub (publish-github.ps1 uploads them).
+    Get-ChildItem $out -Filter 'mise-*.apk' | Where-Object Name -ne $name | Remove-Item
+    $file = "mise-$versionCode.apk"
+    Copy-Item $apk.FullName (Join-Path $out $file) -Force
+    $meta = [ordered]@{
+      version_code = $versionCode
+      version_name = $versionName
+      file         = $file
+      sha256       = (Get-FileHash (Join-Path $out $file) -Algorithm SHA256).Hash.ToLower()
+      size         = (Get-Item (Join-Path $out $file)).Length
+      built        = (Get-Date -Format 'd MMM yyyy HH:mm')
+    }
+    [IO.File]::WriteAllText((Join-Path $out 'latest-android.json'), ($meta | ConvertTo-Json))
+    Write-Host "Release files: $out\$file, latest-android.json"
+  }
 
   if ($Publish) {
     $apkPath = Join-Path $out $name

@@ -14,6 +14,22 @@ use tauri::{AppHandle, Manager};
 
 use crate::sync::server_url;
 
+/// Public builds take updates from the GitHub releases.
+const GITHUB_RELEASES: &str = "https://github.com/mversion/mise/releases/latest/download";
+
+/// Where a release file lives: the household server (`/app/<platform>/`), or
+/// GitHub for public builds (`latest-<platform>.json` and the files it names).
+pub fn release_url(app: &AppHandle, platform: &str, file: &str) -> String {
+    let server = server_url(app);
+    if !server.is_empty() {
+        format!("{server}/app/{platform}/{file}")
+    } else if file == "latest.json" {
+        format!("{GITHUB_RELEASES}/latest-{platform}.json")
+    } else {
+        format!("{GITHUB_RELEASES}/{file}")
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Release {
@@ -36,7 +52,7 @@ fn client(timeout: u64) -> Result<reqwest::Client, String> {
 /// The newest published Android build, or None if nothing is published yet.
 #[tauri::command]
 pub async fn latest_release(app: AppHandle) -> Result<Option<Release>, String> {
-    let url = format!("{}/app/android/latest.json", server_url(&app));
+    let url = release_url(&app, "android", "latest.json");
     let resp = client(15)?.get(url).send().await.map_err(|e| e.to_string())?;
     if resp.status().as_u16() == 404 {
         return Ok(None);
@@ -56,7 +72,7 @@ pub async fn download_release(app: AppHandle, release: Release) -> Result<String
     if !ok_name || release.sha256.len() != 64 {
         return Err("The update's details look wrong; not downloading it.".into());
     }
-    let url = format!("{}/app/android/{}", server_url(&app), release.file);
+    let url = release_url(&app, "android", &release.file);
     let resp = client(600)?.get(url).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("download failed ({})", resp.status()));
@@ -95,7 +111,7 @@ pub struct DesktopUpdate {
 #[cfg(desktop)]
 async fn desktop_check(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
     use tauri_plugin_updater::UpdaterExt;
-    let url: tauri::Url = format!("{}/app/windows/latest.json", server_url(app))
+    let url: tauri::Url = release_url(app, "windows", "latest.json")
         .parse()
         .map_err(|e| format!("bad server address: {e}"))?;
     app.updater_builder()

@@ -1,4 +1,5 @@
 mod db;
+mod lan;
 mod sync;
 mod update;
 mod web_import;
@@ -22,6 +23,7 @@ const SEED_TIME: i64 = 1_767_225_600_000;
 
 fn kick(app: &tauri::AppHandle) {
     app.state::<sync::Syncer>().kick.notify_one();
+    app.state::<lan::Lan>().kick.notify_one();
 }
 
 type Res<T> = Result<T, String>;
@@ -55,6 +57,11 @@ fn save_recipe(app: tauri::AppHandle, state: State<AppState>, mut recipe: Recipe
     if recipe.id.is_empty() {
         recipe.id = uuid::Uuid::now_v7().to_string();
         recipe.created_at = now;
+    }
+    // Who added it: the server fills this in for signed-in households; on
+    // Wi-Fi sync it's this device.
+    if recipe.owner.is_empty() && sync::server_url(&app).is_empty() {
+        recipe.owner = lan::owner_id(&app);
     }
     recipe.updated_at = now;
     state.db.save(&recipe).map_err(err)?;
@@ -207,6 +214,131 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+// ---------------------------------------------------------------------------
+// Recipe files (.mise): one recipe, with its photo, to send to anyone.
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RecipeFile {
+    /// Always "recipe".
+    mise: String,
+    version: u32,
+    recipe: Recipe,
+    photo: Option<FilePhoto>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct FilePhoto {
+    name: String,
+    data: String,
+}
+
+fn recipe_file(state: &AppState, id: &str) -> Res<(String, String)> {
+    use base64::Engine;
+    let mut r = state.db.get(id).map_err(err)?.ok_or("That recipe isn't here any more.")?;
+    let photo = r.photo.as_ref().and_then(|name| {
+        let bytes = std::fs::read(state.media.join(name)).ok()?;
+        Some(FilePhoto { name: name.clone(), data: base64::engine::general_purpose::STANDARD.encode(bytes) })
+    });
+    r.owner = String::new();
+    r.private = false;
+    r.favourite = false;
+    let file = RecipeFile { mise: "recipe".into(), version: 1, recipe: r.clone(), photo };
+    let name: String = r.title.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { ' ' }).collect();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = if name.is_empty() { "Recipe".to_string() } else { name.chars().take(60).collect() };
+    Ok((format!("{name}.mise"), serde_json::to_string(&file).map_err(err)?))
+}
+
+/// Desktop: write the recipe to a file the person picked.
+#[tauri::command]
+fn save_recipe_file(state: State<AppState>, id: String, path: String) -> Res<()> {
+    let (_, json) = recipe_file(&state, &id)?;
+    std::fs::write(path, json).map_err(err)
+}
+
+/// Android: write it to the cache folder, to hand to the share sheet.
+#[tauri::command]
+fn share_recipe_file(app: tauri::AppHandle, state: State<AppState>, id: String) -> Res<String> {
+    let (name, json) = recipe_file(&state, &id)?;
+    let dir = app.path().app_cache_dir().map_err(err)?.join("share");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    let path = dir.join(name);
+    std::fs::write(&path, json).map_err(err)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Add the recipe in a .mise file as a new recipe here.
+#[tauri::command]
+fn open_recipe_file(app: tauri::AppHandle, state: State<AppState>, text: String) -> Res<Recipe> {
+    use base64::Engine;
+    let bad = || "That isn't a Mise recipe file.".to_string();
+    let text = text.trim_start_matches(|c: char| c as u32 == 0xFEFF);
+    let file: RecipeFile = serde_json::from_str(text).map_err(|_| bad())?;
+    if file.mise != "recipe" {
+        return Err(bad());
+    }
+    let mut r = file.recipe;
+    r.photo = None;
+    if let Some(p) = file.photo {
+        let ext = p.name.rsplit('.').next().unwrap_or("").to_lowercase();
+        let ext = if ext == "jpeg" { "jpg".to_string() } else { ext };
+        let bytes = base64::engine::general_purpose::STANDARD.decode(p.data.trim()).unwrap_or_default();
+        if ["jpg", "png", "webp", "gif", "avif"].contains(&ext.as_str()) && !bytes.is_empty() && bytes.len() <= 20 * 1024 * 1024 {
+            let name = format!("{}.{ext}", uuid::Uuid::now_v7());
+            if std::fs::write(state.media.join(&name), bytes).is_ok() {
+                r.photo = Some(name);
+            }
+        }
+    }
+    let now = now_ms();
+    r.reanalyse();
+    r.id = uuid::Uuid::now_v7().to_string();
+    r.created_at = now;
+    r.updated_at = now;
+    r.favourite = false;
+    r.private = false;
+    r.owner = if sync::server_url(&app).is_empty() { lan::owner_id(&app) } else { String::new() };
+    state.db.save(&r).map_err(err)?;
+    kick(&app);
+    Ok(r)
+}
+
+#[tauri::command]
+fn lan_status(app: tauri::AppHandle) -> lan::LanStatus {
+    lan::status(&app)
+}
+
+#[tauri::command]
+fn lan_invite(app: tauri::AppHandle, name: String) -> Res<lan::InviteView> {
+    lan::invite(&app, &name)
+}
+
+#[tauri::command]
+async fn lan_join(app: tauri::AppHandle, code: String, name: String) -> Res<lan::JoinResult> {
+    lan::join(&app, &code, &name).await
+}
+
+#[tauri::command]
+fn lan_set_name(app: tauri::AppHandle, name: String) -> Res<lan::LanStatus> {
+    lan::set_name(&app, &name)
+}
+
+#[tauri::command]
+fn lan_leave(app: tauri::AppHandle) -> lan::LanStatus {
+    lan::leave(&app)
+}
+
+#[tauri::command]
+fn lan_forget(app: tauri::AppHandle, id: String) -> lan::LanStatus {
+    lan::forget(&app, &id)
+}
+
+#[tauri::command]
+async fn lan_sync_now(app: tauri::AppHandle) -> lan::LanStatus {
+    lan::sync_now(&app).await
+}
+
 #[tauri::command]
 fn media_dir(state: State<AppState>) -> String {
     state.media.to_string_lossy().into_owned()
@@ -293,7 +425,34 @@ pub fn run() {
         .plugin(tauri_plugin_google_auth::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(alarm::init());
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    // The store and sync state are set up in a plugin: Tauri initializes plugins
+    // before it creates the window, but runs .setup() after. On Android the page
+    // can call commands as soon as the window exists (on a Java thread), so state
+    // set up in .setup() could be missing when the first command runs.
+    let data = tauri::plugin::Builder::<tauri::Wry, ()>::new("mise-data")
+        .setup(|app, _api| {
+            // MISE_DATA_DIR: a second copy with its own data, for testing sync on one PC.
+            let dir = match std::env::var_os("MISE_DATA_DIR") {
+                Some(d) => PathBuf::from(d),
+                None => app.path().app_data_dir()?,
+            };
+            let media = dir.join("media");
+            std::fs::create_dir_all(&media)?;
+            let db = Db::open(&dir.join("mise.db"))?;
+            seed(&db)?;
+            app.manage(AppState { db, media });
+            app.manage(sync::Syncer::new());
+            app.manage(lan::Lan::new());
+            lan::device_id(app);
+            sync::start(app.clone());
+            lan::start_if_paired(app);
+            Ok(())
+        })
+        .build();
     builder
+        .plugin(data)
         .register_uri_scheme_protocol("photo", |ctx, request| {
             let media = ctx.app_handle().state::<AppState>().media.clone();
             photo_response(&media, request.uri().path())
@@ -301,14 +460,6 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
-            let dir = app.path().app_data_dir()?;
-            let media = dir.join("media");
-            std::fs::create_dir_all(&media)?;
-            let db = Db::open(&dir.join("mise.db"))?;
-            seed(&db)?;
-            app.manage(AppState { db, media });
-            app.manage(sync::Syncer::new());
-            sync::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -329,6 +480,16 @@ pub fn run() {
             login_google,
             login_dev,
             sign_out,
+            save_recipe_file,
+            share_recipe_file,
+            open_recipe_file,
+            lan_status,
+            lan_invite,
+            lan_join,
+            lan_set_name,
+            lan_leave,
+            lan_forget,
+            lan_sync_now,
             update::latest_release,
             update::download_release,
             update::desktop_update_check,

@@ -24,6 +24,24 @@ $env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\mise-build\target-app"
 npx tauri build --debug --no-bundle
 ```
 
+A build made like this has no server built in: it syncs over Wi-Fi only, like the public build. The build scripts set `MISE_SERVER=https://recipes.mversion.com` for household builds; `-Public` leaves it out.
+
+### Public builds and GitHub releases
+
+```powershell
+powershell -File scripts/build-windows.ps1 -Public
+powershell -File scripts/build-android.ps1 -Release -Public
+powershell -File scripts/publish-github.ps1 -Notes "What changed"
+```
+
+The public build has no server: it syncs over Wi-Fi (`src-tauri/src/lan.rs`) and takes updates from `https://github.com/mversion/mise/releases/latest/download/latest-<platform>.json`. The scripts put the release files in `dist-windows/public` and `dist-android/public`; `publish-github.ps1` uploads both platforms as one release. Same signing keys as the household builds.
+
+### Wi-Fi sync
+
+Paired devices share a household key (in the QR code / pairing code). Each listens on TCP 47821 (or the next free port) and UDP 47820; they find each other by broadcast and by the address they were last reached at, then swap: manifests (id, updated time) both ways, newer recipes both ways, then missing photos. Every frame is encrypted with the household key (XChaCha20-Poly1305). Private recipes and favourites never leave the device. Android 17 asks for the "Nearby devices" (local network) permission when pairing; Windows may ask to allow Mise on private networks.
+
+To try it on one PC, run a second copy with its own data: set `MISE_DATA_DIR` (a folder outside AppData) and `WEBVIEW2_USER_DATA_FOLDER` before starting `mise.exe`.
+
 `npx tauri dev` for live reload. Keep `@tauri-apps/api` on the same minor version as the `tauri` crate (2.12 now), or the CLI refuses to build.
 
 ## Screens
@@ -33,6 +51,8 @@ npx tauri build --debug --no-bundle
 - `/cook?id=` cook mode: before-you-start checklist, one step at a time, rounds for repeated steps, timers
 - `/add` a recipe link (reads the schema.org recipe data most sites publish, downloads the photo) or paste → Structure it → `/edit?draft=1` to check and save
 - `/edit?id=` editor: words only; quantities, timers and temperatures are re-read on save
+- `/settings` sync: Wi-Fi pairing (QR code or pairing code), and Google sign-in in household builds
+- Recipe files: the recipe page's share button saves (Windows) or shares (Android) a `.mise` file with the recipe and its photo; Add recipe → Open a recipe file adds it as a new recipe
 
 ## Build (Android)
 

@@ -17,9 +17,15 @@
 # (https://recipes.mversion.com/app/windows/latest.json); the app shows an
 # Update banner when the server has a higher version. A copy of each release
 # also goes to \\192.168.68.9\Backups\mise-releases\windows.
+#
+# -Public builds the version for everyone else: no server, sync over Wi-Fi
+# only, updates from GitHub. It goes to dist-windows\public as
+# mise-setup-<version>.exe + latest-windows.json, for publish-github.ps1.
+# Without -Public the build syncs with the household server.
 
-param([switch]$Install, [switch]$Publish, [string]$Notes = '')
+param([switch]$Install, [switch]$Publish, [switch]$Public, [string]$Notes = '')
 $ErrorActionPreference = 'Stop'
+if ($Public -and $Publish) { throw '-Public builds go to GitHub with publish-github.ps1, not -Publish' }
 
 $app = Resolve-Path "$PSScriptRoot\.."
 $keyDir = Join-Path $env:USERPROFILE '.tauri\mise-updater'
@@ -32,10 +38,12 @@ $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 $env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'mise-build\target-app'
 $env:TAURI_SIGNING_PRIVATE_KEY = "$keyDir\mise-updater.key"
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (Get-Content "$keyDir\password.txt" -Raw).Trim()
+# The household server is built in; public builds have none.
+if ($Public) { Remove-Item Env:MISE_SERVER -ErrorAction SilentlyContinue } else { $env:MISE_SERVER = 'https://recipes.mversion.com' }
 
 $now = [DateTime]::UtcNow
 $version = '{0}.{1}.{2}' -f $now.Year, ($now.Month * 100 + $now.Day), ($now.Hour * 100 + $now.Minute)
-Write-Host "Mise $version"
+Write-Host "Mise $version$(if ($Public) { ' (public)' })"
 
 # The version goes in through an extra config file, so tauri.conf.json stays as it is.
 $tmp = Join-Path $env:TEMP 'mise-windows'
@@ -50,6 +58,7 @@ try {
 } finally {
   Pop-Location
   Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+  Remove-Item Env:MISE_SERVER -ErrorAction SilentlyContinue
 }
 
 $bundle = Join-Path $env:CARGO_TARGET_DIR 'release\bundle\nsis'
@@ -58,10 +67,30 @@ if (-not $setup) { throw "no installer for $version in $bundle" }
 $sig = "$($setup.FullName).sig"
 if (-not (Test-Path $sig)) { throw 'the installer was not signed' }
 
-$out = Join-Path $app 'dist-windows'
+$out = Join-Path $app $(if ($Public) { 'dist-windows\public' } else { 'dist-windows' })
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item $setup.FullName (Join-Path $out 'Mise-setup.exe') -Force
 Write-Host "Installer: $out\Mise-setup.exe"
+
+if ($Public) {
+  # Release files for GitHub (publish-github.ps1 uploads them).
+  Get-ChildItem $out -Filter 'mise-setup-*.exe' | Remove-Item
+  $file = "mise-setup-$version.exe"
+  Copy-Item $setup.FullName (Join-Path $out $file) -Force
+  $meta = [ordered]@{
+    version   = $version
+    notes     = $Notes
+    pub_date  = $now.ToString('yyyy-MM-ddTHH:mm:ssZ')
+    platforms = [ordered]@{
+      'windows-x86_64' = [ordered]@{
+        signature = (Get-Content $sig -Raw).Trim()
+        url       = "https://github.com/mversion/mise/releases/latest/download/$file"
+      }
+    }
+  }
+  [IO.File]::WriteAllText((Join-Path $out 'latest-windows.json'), ($meta | ConvertTo-Json -Depth 5))
+  Write-Host "Release files: $out\$file, latest-windows.json"
+}
 
 if ($Publish) {
   $file = "mise-setup-$version.exe"

@@ -1,7 +1,9 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
-  import { ask } from '@tauri-apps/plugin-dialog';
+  import { ask, save } from '@tauri-apps/plugin-dialog';
+  import { invoke } from '@tauri-apps/api/core';
+  import { isAndroid } from '$lib/timers.svelte';
   import { pickPhoto } from '$lib/photo';
   import PhotoDrop from '$lib/PhotoDrop.svelte';
   import Icon from '$lib/Icon.svelte';
@@ -9,6 +11,7 @@
   import { cook, doing } from '$lib/cook.svelte';
   import { timers } from '$lib/timers.svelte';
   import { sync } from '$lib/sync.svelte';
+  import { addedBy as ownerName } from '$lib/people.svelte';
   import { fmtRepeat, fmtShort, fmtTemp, fmtTimer, ingredientLine, sectionColor, tone } from '$lib/format';
   import { componentNames, groupSteps, ovenTemp, timerLabel, totalSeconds, youtubeId } from '$lib/recipe-view';
   import type { Recipe, Timer } from '$lib/types';
@@ -56,6 +59,26 @@
     const fav = !recipe.favourite;
     await api.favourite(recipe.id, fav);
     recipe.favourite = fav;
+  }
+
+  /** Send this recipe to someone: a .mise file they open from Add recipe. */
+  async function share() {
+    if (!recipe) return;
+    try {
+      if (isAndroid) {
+        const path = await invoke<string>('share_recipe_file', { id: recipe.id });
+        await invoke('alarm', { cmd: 'shareFile', payload: { path, title: recipe.title } });
+      } else {
+        const name = recipe.title.replace(/[^\p{L}\p{N} -]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'Recipe';
+        const path = await save({ defaultPath: `${name}.mise`, filters: [{ name: 'Mise recipe', extensions: ['mise'] }] });
+        if (!path) return;
+        await invoke('save_recipe_file', { id: recipe.id, path });
+        notice = 'Saved. Anyone with Mise can open it from Add recipe.';
+        setTimeout(() => (notice = ''), 5000);
+      }
+    } catch (e) {
+      notice = String(e);
+    }
   }
 
   async function addPhoto() {
@@ -111,6 +134,7 @@
           <span style:color={recipe.favourite ? 'var(--accent)' : 'inherit'} style="display:inline-flex"><Icon name="heart" size={18} fill={recipe.favourite} stroke={recipe.favourite ? 0 : 1.9} /></span>
         </button>
         <a class="btn" href="/edit?id={recipe.id}"><Icon name="edit" size={18} /> Edit</a>
+        <button class="btn" onclick={share} aria-label="Share recipe" title="Save it as a file to send to someone"><Icon name="share" size={18} /></button>
         <button class="btn" onclick={remove} aria-label="Delete recipe"><Icon name="trash" size={18} /></button>
         <button class="btn btn-primary" onclick={startCooking}>
           <Icon name="play" size={16} fill stroke={0} />
@@ -134,6 +158,7 @@
           <button class="round" onclick={toggleFavourite} aria-label={recipe.favourite ? 'Remove from favourites' : 'Add to favourites'}>
             <span style:color={recipe.favourite ? 'var(--accent)' : 'inherit'} style="display:inline-flex"><Icon name="heart" size={20} fill={recipe.favourite} stroke={recipe.favourite ? 0 : 2} /></span>
           </button>
+          <button class="round" onclick={share} aria-label="Share recipe"><Icon name="share" size={19} stroke={2} /></button>
           <a class="round" href="/edit?id={recipe.id}" aria-label="Edit recipe"><Icon name="edit" size={19} stroke={2} /></a>
         </div>
       </div>
@@ -289,9 +314,9 @@
             <p>{recipe.notes}</p>
           </div>
         {/if}
-        {#if (recipe.source && !['Paste', 'Manual'].includes(recipe.source)) || (recipe.owner && sync.status?.signed_in)}
+        {#if (recipe.source && !['Paste', 'Manual'].includes(recipe.source)) || ownerName(recipe.owner)}
           <p class="meta">
-            {#if recipe.owner && sync.status?.signed_in}Added by {sync.ownerName(recipe.owner)}{/if}{#if recipe.owner && sync.status?.signed_in && recipe.source && !['Paste', 'Manual'].includes(recipe.source)} · {/if}{#if recipe.source && !['Paste', 'Manual'].includes(recipe.source)}From {recipe.source}{/if}
+            {#if ownerName(recipe.owner)}Added by {ownerName(recipe.owner)}{/if}{#if ownerName(recipe.owner) && recipe.source && !['Paste', 'Manual'].includes(recipe.source)} · {/if}{#if recipe.source && !['Paste', 'Manual'].includes(recipe.source)}From {recipe.source}{/if}
           </p>
         {/if}
         {#if recipe.links.length}

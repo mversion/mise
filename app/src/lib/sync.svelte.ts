@@ -17,6 +17,8 @@ export type SyncStatus = {
   last_sync: number;
   pulled: number;
   household: UserInfo[];
+  /** This build can sign in to a server; public builds sync over Wi-Fi only. */
+  server_build: boolean;
 };
 
 export type ServerConfig = {
@@ -37,14 +39,6 @@ class SyncStore {
       this.status = e.payload;
       if (e.payload.state === 'ok' && e.payload.pulled > 0) this.version++;
     });
-  }
-
-  /** "You", or the household member's first name, for a recipe's owner. */
-  ownerName(email: string | null | undefined): string {
-    if (!email) return '';
-    if (email === this.status?.email) return 'You';
-    const u = this.status?.household.find((h) => h.email === email);
-    return (u?.name || email).split(/[ @]/)[0];
   }
 
   async config() {

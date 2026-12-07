@@ -14,7 +14,10 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::AppState;
 use crate::db::now_ms;
 
-pub const DEFAULT_SERVER: &str = "https://recipes.mversion.com";
+/// The household server this build syncs with, set at build time
+/// (`MISE_SERVER`, by the build scripts). Public builds have none: they sync
+/// over the home Wi-Fi only (see `lan.rs`).
+pub const BUILD_SERVER: Option<&str> = option_env!("MISE_SERVER");
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct SyncStatus {
@@ -29,6 +32,8 @@ pub struct SyncStatus {
     /// Recipes that came in during the last sync.
     pub pulled: usize,
     pub household: Vec<UserInfo>,
+    /// This build can sign in to a server (household builds).
+    pub server_build: bool,
 }
 
 pub struct Syncer {
@@ -61,9 +66,11 @@ fn set_meta(app: &AppHandle, key: &str, value: &str) {
     let _ = app.state::<AppState>().db.set_meta(key, value);
 }
 
+/// The server to sync with; empty in public builds.
 pub fn server_url(app: &AppHandle) -> String {
+    let Some(default) = BUILD_SERVER.filter(|s| !s.is_empty()) else { return String::new() };
     let s = meta(app, "server_url");
-    if s.is_empty() { DEFAULT_SERVER.to_string() } else { s.trim_end_matches('/').to_string() }
+    if s.is_empty() { default.to_string() } else { s.trim_end_matches('/').to_string() }
 }
 
 pub fn status(app: &AppHandle) -> SyncStatus {
@@ -75,6 +82,7 @@ pub fn status(app: &AppHandle) -> SyncStatus {
     s.name = meta(app, "user_name");
     s.last_sync = meta(app, "last_sync").parse().unwrap_or(0);
     s.household = serde_json::from_str(&meta(app, "household")).unwrap_or_default();
+    s.server_build = !s.server.is_empty();
     if !s.signed_in {
         s.state = "signed_out".into();
     }
@@ -103,6 +111,9 @@ async fn api_error(resp: reqwest::Response) -> String {
 }
 
 pub async fn server_config(app: &AppHandle) -> Result<ServerConfig, String> {
+    if server_url(app).is_empty() {
+        return Err("This build syncs over Wi-Fi only.".into());
+    }
     let syncer = app.state::<Syncer>();
     let resp = syncer.http.get(format!("{}/api/config", server_url(app))).send().await.map_err(err_text)?;
     if !resp.status().is_success() {
@@ -172,7 +183,7 @@ pub async fn sync_now(app: &AppHandle) -> Result<SyncStatus, String> {
     let syncer = app.state::<Syncer>();
     let _guard = syncer.lock.lock().await;
     let token = meta(app, "token");
-    if token.is_empty() {
+    if token.is_empty() || server_url(app).is_empty() {
         publish(app, "signed_out", "", 0);
         return Ok(status(app));
     }

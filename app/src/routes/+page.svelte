@@ -6,6 +6,7 @@
   import { cook, Doing } from '$lib/cook.svelte';
   import { timers } from '$lib/timers.svelte';
   import { sync } from '$lib/sync.svelte';
+  import { ownerName } from '$lib/people.svelte';
   import { fmtClock, fmtShort, tone } from '$lib/format';
   import type { RecipeSummary } from '$lib/types';
 
@@ -183,8 +184,8 @@
               {/if}
               {#if r.tags[0]}<span class="tag">{r.tags[0]}</span>{/if}
               {#if r.favourite}<span class="fav" aria-label="Favourite"><Icon name="heart" size={15} fill stroke={0} /></span>{/if}
-              {#if r.owner && sync.status?.household.length && sync.ownerName(r.owner) !== 'You'}
-                <span class="owner" title="Added by {sync.ownerName(r.owner)}">{sync.ownerName(r.owner).slice(0, 1)}</span>
+              {#if ownerName(r.owner) && ownerName(r.owner) !== 'You'}
+                <span class="owner" title="Added by {ownerName(r.owner)}">{ownerName(r.owner).slice(0, 1).toUpperCase()}</span>
               {/if}
             </div>
             <div class="card-text">

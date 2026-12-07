@@ -9,6 +9,7 @@
     "notification:default",
     "dialog:allow-open",
     "dialog:allow-ask",
+    "dialog:allow-save",
     "google-auth:default"
   ]
 }

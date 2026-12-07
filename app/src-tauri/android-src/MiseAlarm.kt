@@ -21,6 +21,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.wifi.WifiManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -33,7 +34,10 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import app.tauri.PermissionState
 import app.tauri.annotation.Command
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
@@ -349,8 +353,88 @@ class BarsArgs {
   var dark: Boolean = false
 }
 
-@TauriPlugin
+@InvokeArg
+class OnArgs {
+  var on: Boolean = false
+}
+
+@InvokeArg
+class ShareArgs {
+  var path: String = ""
+  var title: String = ""
+}
+
+@TauriPlugin(
+  permissions = [
+    Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = "localNetwork"),
+  ]
+)
 class AlarmPlugin(private val activity: Activity) : Plugin(activity) {
+  private var multicastLock: WifiManager.MulticastLock? = null
+
+  // ---- Wi-Fi sync
+
+  /** Android 17+ asks before an app may talk to devices on the local network. */
+  @Command
+  fun localNetwork(invoke: Invoke) {
+    if (Build.VERSION.SDK_INT < 37 || getPermissionState("localNetwork") == PermissionState.GRANTED) {
+      val ret = JSObject()
+      ret.put("granted", true)
+      invoke.resolve(ret)
+      return
+    }
+    requestPermissionForAlias("localNetwork", invoke, "localNetworkCallback")
+  }
+
+  @PermissionCallback
+  private fun localNetworkCallback(invoke: Invoke) {
+    val ret = JSObject()
+    ret.put("granted", getPermissionState("localNetwork") == PermissionState.GRANTED)
+    invoke.resolve(ret)
+  }
+
+  /** Phones drop Wi-Fi broadcasts to save power; hold this while Mise looks for the other devices. */
+  @Command
+  fun multicast(invoke: Invoke) {
+    val a = invoke.parseArgs(OnArgs::class.java)
+    try {
+      if (a.on) {
+        if (multicastLock == null) {
+          val wm = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+          multicastLock = wm.createMulticastLock("mise-sync").apply {
+            setReferenceCounted(false)
+            acquire()
+          }
+        }
+      } else {
+        multicastLock?.release()
+        multicastLock = null
+      }
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject(e.toString())
+    }
+  }
+
+  /** Send a recipe file (written to the cache folder) through the share sheet. */
+  @Command
+  fun shareFile(invoke: Invoke) {
+    val a = invoke.parseArgs(ShareArgs::class.java)
+    try {
+      val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", java.io.File(a.path))
+      val send = Intent(Intent.ACTION_SEND)
+        .setType("application/octet-stream")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .putExtra(Intent.EXTRA_SUBJECT, a.title)
+        .putExtra(Intent.EXTRA_TEXT, "${a.title}: open it in Mise (Add recipe, then Open a recipe file).")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      activity.startActivity(Intent.createChooser(send, "Send ${a.title}"))
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject(e.toString())
+    }
+  }
+
   @Command
   fun schedule(invoke: Invoke) {
     val a = invoke.parseArgs(AlarmArgs::class.java)

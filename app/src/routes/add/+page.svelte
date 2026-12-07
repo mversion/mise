@@ -89,6 +89,23 @@
     text = box ? htmlToText(box.innerHTML).text : '';
   }
 
+  /** A .mise file someone sent: it's added straight away. */
+  let fileInput: HTMLInputElement | undefined = $state();
+  let fileError = $state('');
+  async function openFile(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    fileError = '';
+    try {
+      const r = await invoke<Recipe>('open_recipe_file', { text: await file.text() });
+      goto(`/recipe?id=${r.id}`);
+    } catch (err) {
+      fileError = typeof err === 'string' ? err : String(err);
+    }
+  }
+
   async function structure() {
     if (!text.trim()) return;
     // A link pasted into the box: fetch the page instead.
@@ -183,6 +200,9 @@
       </ol>
       <div class="other">
         <a class="btn" href="/edit"><Icon name="edit" size={18} /> Type it in instead</a>
+        <button class="btn" onclick={() => fileInput?.click()}><Icon name="file" size={18} /> Open a recipe file</button>
+        <input bind:this={fileInput} type="file" accept={isAndroid ? undefined : '.mise,application/json'} hidden onchange={openFile} />
+        {#if fileError}<p class="error small">{fileError}</p>{/if}
         <p class="muted small">Links work for most recipe sites (they publish the recipe for search engines); if one doesn't, copy the recipe and paste it.</p>
       </div>
     </aside>
