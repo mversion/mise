@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mise · Bilgin Ozkan</title>
+<meta name="description" content="Mise keeps your recipes in one place you can cook from. Paste a recipe or a link and it's sorted into ingredients, steps and timers. Cook one step at a time, and keep every phone and PC at home in step over Wi-Fi, with no account. Free, for Windows and Android.">
+<meta name="theme-color" content="#070709">
+<link rel="canonical" href="https://mversion.com/apps/mise/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Mise">
+<meta property="og:description" content="Your recipes, ready to cook from, on every phone and PC at home. No account, no cloud.">
+<meta property="og:url" content="https://mversion.com/apps/mise/">
+<meta property="og:image" content="https://mversion.com/apps/mise/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="assets/mise.svg">
+<link rel="apple-touch-icon" href="assets/mise-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --bg: #070709; --ink: #f4f0f0; --ink-2: rgba(244,240,240,.7); --ink-3: rgba(244,240,240,.5); --rule: rgba(244,240,240,.12);
+    --red: #e3272c; --red-2: #ff6b6f;
+    --t: #d9542e; --t-2: #f29a72; --t-deep: #b53519; --sage: #7fb69a;
+    /* Mise's own colours, for the drawn demo */
+    --m-ink: #16181b; --m-muted: #5c636b; --m-line: #e2e4e0; --m-ground: #f1f2ef; --m-soft: #f6f7f4; --m-surface: #fff;
+    --m-accent: #c9401f; --m-accent-soft: #fbe7e1; --m-accent-text: #a8331a; --m-green: #2d6a4f; --m-green-soft: #e1efe7; --m-warm: #f6f4ec;
+    --ease: cubic-bezier(.22,.8,.2,1);
+    --gutter: clamp(20px, 4vw, 56px);
+    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+    --app: "Inter", system-ui, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--bg); color: var(--ink); scroll-behavior: smooth; }
+  body { font-family: "Bricolage Grotesque", system-ui, sans-serif; font-size: 17px; line-height: 1.55; -webkit-font-smoothing: antialiased; overflow-x: hidden; min-height: 100vh; background: var(--bg); }
+  a { color: inherit; }
+  ::selection { background: rgba(217,84,46,.45); color: #fff; }
+  :focus-visible { outline: 2px solid var(--t-2); outline-offset: 4px; border-radius: 4px; }
+  html { scrollbar-color: #3a2a24 var(--bg); }
+  ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-track { background: var(--bg); } ::-webkit-scrollbar-thumb { background: #3a2a24; border-radius: 10px; border: 2px solid var(--bg); }
+
+  /* ---------------------------------------------------------------- ambient, as on the homepage */
+  .mesh { position: fixed; inset: -6%; z-index: 0; width: 112%; height: 112%; pointer-events: none; }
+  .dust { position: fixed; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
+  .vignette { position: fixed; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(120% 90% at 50% 40%, transparent 35%, rgba(7,7,9,.8) 100%); }
+  .grain { position: fixed; inset: -50%; z-index: 40; pointer-events: none; opacity: .06; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    animation: grain 1s steps(8) infinite; }
+  @keyframes grain { 0% { transform: translate(0,0); } 25% { transform: translate(2%,-4%); } 50% { transform: translate(3%,3%); } 75% { transform: translate(4%,-2%); } 100% { transform: translate(0,0); } }
+
+  /* ---------------------------------------------------------------- chrome */
+  .top { position: relative; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: clamp(20px, 4vh, 40px) var(--gutter) 0; }
+  .crumbs { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .crumbs a { text-decoration: none; }
+  .crumbs .who { font-weight: 500; font-size: 19px; letter-spacing: -.01em; }
+  .crumbs .path { font-family: var(--mono); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-3); }
+  .crumbs .path a:hover { color: var(--ink); }
+  .crumbs .path b { font-weight: 400; color: var(--ink-2); }
+  .hello { font-family: var(--mono); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-2); text-decoration: none; display: flex; align-items: center; gap: 10px; }
+  .hello::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--red); box-shadow: 0 0 10px var(--red); }
+  .hello:hover { color: var(--ink); }
+  main { position: relative; z-index: 5; }
+
+  /* ---------------------------------------------------------------- the line: the dot of mise•, drawn down the page as you scroll */
+  .run { position: relative; }
+  .groove { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; overflow: visible; }
+  .groove .ghost { fill: none; stroke: rgba(244,240,240,.12); stroke-width: 1; stroke-dasharray: 2 7; stroke-linecap: round; }
+  .groove .line { fill: none; stroke: url(#grooveFill); stroke-width: 2.5; stroke-linecap: round; }
+  .groove .glow { fill: none; stroke: url(#grooveFill); stroke-width: 10; stroke-linecap: round; opacity: .16; filter: blur(6px); }
+  .node { position: absolute; width: 1px; height: 1px; }
+
+  /* ---------------------------------------------------------------- hero */
+  .hero { position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(28px, 4vw, 72px); align-items: center;
+    padding: clamp(36px, 9vh, 110px) var(--gutter) clamp(60px, 12vh, 140px); max-width: 1500px; margin: 0 auto; min-height: min(86vh, 900px); }
+  .hero h1 { font-weight: 600; font-size: clamp(64px, 9vw, 128px); line-height: .85; letter-spacing: -.05em; }
+  .hero h1 i { font-style: normal; color: var(--t); }
+  .hero h1 span { display: block; font-weight: 300; font-size: .42em; letter-spacing: -.03em; color: var(--ink-2); margin-top: 14px; }
+  .lead { margin-top: 28px; font-size: clamp(22px, 2vw, 28px); line-height: 1.25; letter-spacing: -.015em; font-weight: 500; max-width: 22ch; }
+  .why { margin-top: 14px; color: var(--ink-2); max-width: 46ch; }
+  .actions { margin-top: 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
+  .btn { display: inline-flex; align-items: center; gap: 12px; padding: 15px 22px 15px 18px; border-radius: 999px; text-decoration: none; font-weight: 600; font-size: 17px; letter-spacing: -.01em;
+    background: var(--ink); color: #1a110e; box-shadow: 0 12px 28px -10px rgba(0,0,0,.7), 0 2px 0 rgba(255,255,255,.4) inset; transition: transform .35s var(--ease), box-shadow .35s var(--ease), background .3s; }
+  .btn.ghost { background: rgba(244,240,240,.06); color: var(--ink); box-shadow: 0 0 0 1px var(--rule) inset; }
+  .btn svg { width: 20px; height: 20px; flex: none; }
+  .btn small { font-family: var(--mono); font-size: 11px; font-weight: 400; letter-spacing: .04em; color: rgba(26,17,14,.6); }
+  .btn.ghost small { color: var(--ink-3); }
+  .btn:hover { transform: translateY(-2px); background: #fff; box-shadow: 0 18px 34px -12px rgba(0,0,0,.8), 0 2px 0 rgba(255,255,255,.5) inset; }
+  .btn.ghost:hover { background: rgba(244,240,240,.12); box-shadow: 0 0 0 1px rgba(244,240,240,.3) inset; }
+  .btn:active { transform: translateY(0); }
+  .alt { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; color: var(--ink-2); text-decoration: none; border-bottom: 1px solid var(--rule); padding-bottom: 2px; transition: color .25s, border-color .25s; }
+  .alt:hover { color: var(--ink); border-color: var(--red-2); }
+  .after { margin-top: 18px; }
+  .facts { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 8px 22px; font-family: var(--mono); font-size: 12.5px; letter-spacing: .05em; color: var(--ink-3); list-style: none; }
+
+  /* ---------------------------------------------------------------- the demo: a paste becoming a recipe, drawn in the app's own colours */
+  .stage { position: relative; }
+  .stage .badge { position: absolute; z-index: 3; width: clamp(84px, 9vw, 120px); right: -22px; top: -54px; filter: drop-shadow(0 20px 26px rgba(0,0,0,.6)); transform: rotate(8deg); }
+  .win { position: relative; z-index: 2; max-width: 680px; border-radius: 16px; overflow: hidden; font-family: var(--app); color: var(--m-ink); background: var(--m-ground);
+    box-shadow: 0 30px 70px -14px rgba(0,0,0,.7), 0 8px 18px -8px rgba(0,0,0,.6); }
+  .wbar { display: flex; align-items: center; gap: 10px; padding: 14px 18px; }
+  .wlogo { font-family: "Bricolage Grotesque", sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -.04em; }
+  .wlogo::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 2px; border-radius: 50%; background: var(--m-accent); }
+  .wbar .crumb { margin-left: auto; font-size: 13px; color: var(--m-muted); }
+  .wbody { margin: 0 10px 10px; background: var(--m-surface); border-radius: 12px; min-height: 380px; position: relative; overflow: hidden; }
+
+  .paste, .made { position: absolute; inset: 0; padding: 22px 24px; transition: opacity .6s var(--ease), transform .7s var(--ease); }
+  .paste h4, .made h4 { font-family: "Bricolage Grotesque", sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -.03em; }
+  .paste .box { margin-top: 14px; border: 1px solid var(--m-line); background: var(--m-soft); border-radius: 10px; padding: 14px 16px; min-height: 196px; font-size: 14px; line-height: 1.7; color: #2c3036; white-space: pre-wrap; }
+  .paste .box .caret { display: inline-block; width: 2px; height: 1.1em; vertical-align: -3px; background: var(--m-accent); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .paste .go { margin-top: 14px; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 10px; background: var(--m-ink); color: #fff; font-weight: 600; font-size: 14px; transition: transform .2s, background .3s; }
+  .paste .go.press { transform: scale(.95); background: var(--m-accent); }
+  .paste .from { margin-top: 10px; font-size: 12.5px; color: var(--m-muted); }
+
+  .made { opacity: 0; transform: translateY(14px); pointer-events: none; }
+  .wbody.done .paste { opacity: 0; transform: translateY(-14px); }
+  .wbody.done .made { opacity: 1; transform: none; }
+  .made .tags { display: flex; gap: 6px; margin-bottom: 8px; }
+  .made .tags span { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #efe8cf; color: #6b5a1f; }
+  .made .cols { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; }
+  .made h5 { font-family: "Bricolage Grotesque", sans-serif; font-size: 15px; font-weight: 700; letter-spacing: -.01em; margin-bottom: 8px; }
+  .ing { list-style: none; border: 1px solid var(--m-line); border-radius: 10px; overflow: hidden; }
+  .ing li { padding: 8px 12px; font-size: 13.5px; border-top: 1px solid var(--m-line); }
+  .ing li:first-child { border-top: 0; }
+  .ing b { font-weight: 600; margin-right: 6px; }
+  .meth { list-style: none; display: grid; gap: 10px; }
+  .meth li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; font-size: 13.5px; line-height: 1.45; }
+  .meth li > i { font-style: normal; width: 24px; height: 24px; border-radius: 50%; background: var(--m-ground); display: grid; place-items: center; font-size: 11.5px; font-weight: 600; color: var(--m-muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 8px; background: var(--m-ground); color: var(--m-ink); }
+  .chip.heat { background: var(--m-accent-soft); color: var(--m-accent-text); }
+  .chip svg { width: 12px; height: 12px; }
+  .made .rv2 { opacity: 0; transform: translateY(8px); transition: opacity .5s var(--ease), transform .6s var(--ease); }
+  .wbody.done .rv2 { opacity: 1; transform: none; }
+  .wbody.done .rv2:nth-child(2) { transition-delay: .12s; }
+  .ing li, .meth li { opacity: 0; transform: translateX(-6px); transition: opacity .4s var(--ease), transform .5s var(--ease); }
+  .wbody.done .ing li, .wbody.done .meth li { opacity: 1; transform: none; }
+  .hint { margin-top: 18px; font-family: var(--mono); font-size: 12.5px; letter-spacing: .04em; color: var(--ink-3); }
+
+  /* ---------------------------------------------------------------- stations */
+  .station { position: relative; z-index: 2; max-width: 1500px; margin: 0 auto; padding: clamp(64px, 12vh, 150px) var(--gutter); display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px clamp(20px, 3vw, 48px); align-items: center; }
+  .station h2 { font-weight: 600; font-size: clamp(34px, 4.4vw, 62px); line-height: 1; letter-spacing: -.035em; text-wrap: balance; }
+  .station p { color: var(--ink-2); max-width: 52ch; }
+  .station .copy > * + * { margin-top: 18px; }
+  .station strong { color: var(--ink); font-weight: 600; }
+  .station code { font-family: var(--mono); font-size: .86em; color: var(--ink); background: rgba(255,255,255,.06); padding: 1px 6px; border-radius: 4px; }
+  .copy .note { color: var(--ink-3); }
+  .label { margin-top: 12px; font-family: var(--mono); font-size: 12px; letter-spacing: .08em; color: var(--ink-3); }
+  .kicker { font-family: var(--mono); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-3); }
+
+  .shot { margin: 0; }
+  .shot img { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 26px 60px -12px rgba(0,0,0,.6), 0 8px 18px -8px rgba(0,0,0,.6); }
+  .shot .zoom { display: block; border-radius: 10px; }
+  .shot .zoom:hover img { box-shadow: 0 26px 60px -12px rgba(0,0,0,.6), 0 0 0 1px rgba(217,84,46,.6); }
+  .phone { width: min(100%, 330px); margin-inline: auto; }
+  .phone .frame { display: block; border-radius: 38px; padding: 9px; background: linear-gradient(160deg, #2a2a2e, #141416); box-shadow: 0 30px 70px -14px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.07) inset; }
+  .phone img { border-radius: 30px; box-shadow: none; }
+  .phone .label { text-align: center; }
+
+  .s-paste .copy { grid-column: 1 / span 5; grid-row: 1; }
+  .s-paste .shot { grid-column: 6 / span 7; grid-row: 1; }
+  .s-cook .phone { grid-column: 1 / span 5; grid-row: 1; }
+  .s-cook .copy { grid-column: 7 / span 6; grid-row: 1; }
+  .s-sync .copy { grid-column: 1 / span 6; grid-row: 1; }
+  .s-sync .phone { grid-column: 8 / span 5; grid-row: 1; }
+  .s-find .shot { grid-column: 1 / span 7; grid-row: 1; }
+  .s-find .copy { grid-column: 8 / span 5; grid-row: 1; }
+
+  .steps { list-style: none; display: grid; gap: 10px; counter-reset: step; }
+  .steps li { position: relative; padding-left: 36px; color: var(--ink-2); counter-increment: step; }
+  .steps li::before { content: counter(step); position: absolute; left: 0; top: 4px; font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+
+  /* the household, drawn: devices that pass a recipe around */
+  .house { margin-top: 26px; position: relative; height: 92px; max-width: 460px; }
+  .house .dev { position: absolute; top: 14px; display: grid; justify-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; color: var(--ink-3); }
+  .house .dev svg { width: 44px; height: 44px; color: var(--ink-2); }
+  .house .d1 { left: 0; } .house .d2 { left: 50%; transform: translateX(-50%); } .house .d3 { right: 0; }
+  .house .wire { position: absolute; left: 40px; right: 40px; top: 36px; height: 1px; background: repeating-linear-gradient(90deg, rgba(244,240,240,.25) 0 3px, transparent 3px 9px); }
+
+  /* recipe files */
+  .s-file .copy { grid-column: 7 / span 6; grid-row: 1; }
+  .s-file .pairs { grid-column: 1 / span 5; grid-row: 1; list-style: none; border-top: 1px solid var(--rule); }
+  .pairs li { padding: 18px 0 20px; border-bottom: 1px solid var(--rule); display: grid; gap: 6px; }
+  .pairs .k { font-family: var(--mono); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3); }
+  .pairs .v { font-size: clamp(17px, 1.5vw, 20px); font-weight: 500; letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .pairs .v.f { font-family: var(--mono); font-size: 15px; font-weight: 400; letter-spacing: 0; }
+
+  /* why it exists, the quiet passage */
+  .s-why { padding-top: clamp(90px, 16vh, 200px); padding-bottom: clamp(40px, 8vh, 90px); }
+  .s-why .story { grid-column: 3 / span 8; }
+  .s-why .story h2 { font-size: clamp(38px, 5.4vw, 78px); font-weight: 500; letter-spacing: -.04em; }
+  .s-why .story h2 em { font-style: normal; color: var(--ink-3); }
+  .s-why .story p { font-size: 19px; max-width: 58ch; margin-top: 26px; }
+
+  /* the ledger */
+  .ledger { position: relative; z-index: 2; max-width: 1180px; margin: 0 auto; padding: clamp(110px, 18vh, 200px) var(--gutter) clamp(70px, 12vh, 150px); display: grid; grid-template-columns: minmax(0, 1fr) clamp(60px, 10vw, 140px) minmax(0, 1fr); }
+  .ledger h3 { font-family: var(--mono); font-weight: 400; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-3); padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+  .ledger ul { list-style: none; }
+  .ledger li { padding: 14px 0; border-bottom: 1px solid var(--rule); font-size: 18px; letter-spacing: -.01em; }
+  .ledger .does { grid-column: 1; text-align: right; }
+  .ledger .not { grid-column: 3; }
+  .ledger .not li { color: var(--ink-3); text-decoration: line-through; text-decoration-color: rgba(217,84,46,.7); text-decoration-thickness: 1px; }
+  .ledger .rail { grid-column: 2; position: relative; }
+
+  /* small things and the footprint */
+  .s-touches .copy { grid-column: 1 / span 5; grid-row: 1; align-self: start; }
+  .s-touches .spec { grid-column: 7 / span 6; grid-row: 1; align-self: start; }
+  .touches { border-top: 1px solid var(--rule); }
+  .touches > div { padding: 16px 0 18px; border-bottom: 1px solid var(--rule); }
+  .touches dt { font-weight: 600; font-size: 19px; letter-spacing: -.01em; color: var(--ink); }
+  .touches dd { margin-top: 6px; color: var(--ink-2); max-width: 52ch; }
+  .spec { list-style: none; font-family: var(--mono); font-size: 13.5px; }
+  .spec li { display: flex; align-items: baseline; gap: 10px; padding: 13px 0; border-bottom: 1px solid var(--rule); color: var(--ink-2); }
+  .spec li::after { content: ""; order: 1; flex: 1; border-bottom: 1px dotted rgba(244,240,240,.18); transform: translateY(-4px); }
+  .spec li b { order: 2; font-weight: 500; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  /* landing */
+  .land { position: relative; z-index: 2; max-width: 1500px; margin: 0 auto; padding: clamp(80px, 14vh, 170px) var(--gutter) clamp(70px, 12vh, 130px); text-align: center; display: flex; flex-direction: column; align-items: center; }
+  .land .pad { position: relative; width: 132px; height: 132px; margin-bottom: 26px; }
+  .land .pad img { position: absolute; inset: 22px; width: 88px; height: 88px; filter: drop-shadow(0 18px 24px rgba(0,0,0,.55)); }
+  .land .pad svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+  .land .pad circle { fill: none; stroke-width: 3; }
+  .land .pad .track { stroke: rgba(244,240,240,.1); }
+  .land h2 { font-weight: 600; font-size: clamp(40px, 6vw, 88px); line-height: .95; letter-spacing: -.04em; text-wrap: balance; max-width: 15ch; }
+  .land p { margin-top: 18px; color: var(--ink-2); max-width: 52ch; }
+  .land .actions, .land .facts { justify-content: center; }
+
+  .foot { position: relative; z-index: 5; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; padding: 26px var(--gutter) calc(26px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--rule);
+    font-family: var(--mono); font-size: 12px; letter-spacing: .12em; color: var(--ink-3); }
+  .foot a { text-decoration: none; } .foot a:hover { color: var(--ink); }
+  .foot nav { display: flex; gap: 22px; flex-wrap: wrap; }
+
+  /* reveal: content is visible by default; js only adds a gentle settle */
+  .rv { transition: opacity .8s var(--ease), transform 1s var(--ease); }
+  section > .rv ~ .rv, .ledger .not { transition-delay: .14s; }
+  .js section:not(.reached) .rv { opacity: .4; transform: translateY(16px); }
+
+  @media (max-width: 960px) {
+    .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-top: 34px; gap: 70px; }
+    .stage .badge { right: -6px; top: -50px; width: 84px; }
+    .station > * { grid-column: 1 / -1 !important; grid-row: auto !important; }
+    .s-cook .phone, .s-find .shot, .s-file .pairs { order: 2; }
+    .station, .ledger { padding-left: calc(var(--gutter) + 26px); }
+    .ledger { grid-template-columns: minmax(0, 1fr); gap: 34px; }
+    .ledger .does, .ledger .not { grid-column: 1; text-align: left; }
+    .ledger .rail { display: none; }
+    .s-why .story h2 { font-size: clamp(34px, 9vw, 54px); }
+  }
+  @media (max-width: 560px) {
+    body { font-size: 16px; }
+    .crumbs .path .here { display: none; }
+    .wbody { min-height: 470px; }
+    .made .cols { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .btn { width: 100%; justify-content: center; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .grain, .paste .box .caret { animation: none; }
+    .js section .rv { opacity: 1; transform: none; transition: none; }
+  }
+  .still section .rv { opacity: 1; transform: none; transition: none; }
+</style>
+</head>
+<body>
+<canvas class="mesh" id="mesh" width="128" height="80" aria-hidden="true"></canvas>
+<div class="vignette" aria-hidden="true"></div>
+<canvas class="dust" id="dust" aria-hidden="true"></canvas>
+
+<header class="top">
+  <div class="crumbs">
+    <a class="who" href="/">Bilgin Ozkan</a>
+    <span class="path"><a href="/apps/">Apps</a><span class="here"> / <b>Mise</b></span></span>
+  </div>
+  <a class="hello" href="mailto:bilgin@mversion.com">Say hello</a>
+</header>
+
+<main>
+<div class="run" id="run">
+  <svg class="groove" id="groove" aria-hidden="true">
+    <defs>
+      <linearGradient id="grooveFill" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1000">
+        <stop offset="0" stop-color="#f29a72"/><stop offset=".55" stop-color="#d9542e"/><stop offset="1" stop-color="#e3272c"/>
+      </linearGradient>
+    </defs>
+    <path class="ghost" id="ghost"/>
+    <path class="glow" id="glow"/>
+    <path class="line" id="line"/>
+  </svg>
+
+  <section class="hero" aria-labelledby="title">
+    <div class="intro">
+      <h1 id="title">Mise<i>.</i><span>everything in its place</span></h1>
+      <p class="lead">Your recipes, ready to cook from, on every phone and PC at home.</p>
+      <p class="why">Paste a recipe however it was written, or a link to one, and Mise sorts it into ingredients, steps, timers and oven temperatures. Cook it one step at a time. Pair your devices once and they keep each other up to date over your Wi-Fi. No account, no cloud.</p>
+      <div class="actions">
+        <a class="btn" id="dl-win" data-dl="win" href="https://github.com/mversion/mise/releases/download/v2026.1207.1233/mise-setup-2026.1207.1233.exe">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10m-4.5-4.5L10 13l4.5-4.5M4 16.5h12"/></svg>
+          <span>Windows <small data-size="win">4.1 MB</small></span>
+        </a>
+        <a class="btn ghost" id="dl-android" data-dl="android" href="https://github.com/mversion/mise/releases/download/v2026.1207.1233/mise-490346.apk">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10m-4.5-4.5L10 13l4.5-4.5M4 16.5h12"/></svg>
+          <span>Android <small data-size="android">12.8 MB</small></span>
+        </a>
+      </div>
+      <p class="after"><a class="alt" href="https://github.com/mversion/mise">Source on GitHub</a></p>
+      <ul class="facts">
+        <li data-version>Version 2026.1207.1233</li>
+        <li>Windows 10 and 11</li>
+        <li>Android 7 and up</li>
+        <li>Free</li>
+      </ul>
+    </div>
+
+    <div class="stage">
+      <img class="badge" id="badge" src="assets/mise.svg" alt="" aria-hidden="true">
+      <div class="win" role="img" aria-label="Demo: a recipe typed as plain notes is structured into ingredients and method steps, with timers and an oven temperature picked out">
+        <div class="wbar"><span class="wlogo">mise</span><span class="crumb" id="crumb">Add recipe</span></div>
+        <div class="wbody" id="demo">
+          <div class="paste">
+            <h4>Paste a recipe</h4>
+            <div class="box" id="box"></div>
+            <span class="go" id="go">Structure it</span>
+            <p class="from">Notes, OneNote, a message, a recipe site link</p>
+          </div>
+          <div class="made" aria-hidden="true">
+            <div class="tags"><span>Dinner</span><span>Lentils</span></div>
+            <h4>Weeknight dal</h4>
+            <div class="cols">
+              <div class="rv2">
+                <h5>Ingredients</h5>
+                <ul class="ing">
+                  <li><b>250 g</b>red lentils</li>
+                  <li><b>1 l</b>water</li>
+                  <li><b>40 g</b>butter</li>
+                  <li><b>1</b>onion</li>
+                  <li><b>1 tsp</b>cumin seeds</li>
+                </ul>
+              </div>
+              <div class="rv2">
+                <h5>Method</h5>
+                <ol class="meth">
+                  <li><i>1</i><span>Simmer the lentils in the water until soft<span class="chips"><span class="chip"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="6" cy="6.8" r="4.2"/><path d="M6 4.6v2.3l1.4 1M4.6 1h2.8"/></svg>25 min</span></span></span></li>
+                  <li><i>2</i><span>Fry the onion in the butter until golden<span class="chips"><span class="chip"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="6" cy="6.8" r="4.2"/><path d="M6 4.6v2.3l1.4 1M4.6 1h2.8"/></svg>10 min</span></span></span></li>
+                  <li><i>3</i><span>Add the cumin, then pour over the dal</span></li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="hint">The demo plays by itself. The recipe is a made-up one.</p>
+    </div>
+  </section>
+
+  <section class="station s-paste" aria-labelledby="paste-h">
+    <span class="node"></span>
+    <div class="copy rv">
+      <span class="kicker">Add a recipe</span>
+      <h2 id="paste-h">Paste it however it was written.</h2>
+      <p>Copy a recipe from your notes, OneNote or a message, formatting and all, and press <strong>Structure it</strong>. Mise finds the title, the ingredient groups, the equipment and the steps, and reads the quantities, timers and oven temperatures out of the text.</p>
+      <p>Or paste a link. Most recipe sites publish their recipes in a standard format underneath the page; Mise reads that and fetches the photo, so you skip the life story.</p>
+      <p>Change the batch to ×2 and every quantity doubles. A <strong>Before you start</strong> list gathers the tools, the preheating and anything that needs doing early.</p>
+    </div>
+    <figure class="shot rv">
+      <a class="zoom" href="assets/mise-recipe.jpg" aria-label="Open the full-size screenshot"><img src="assets/mise-recipe.jpg" width="1600" height="1000" decoding="async" loading="lazy"
+        alt="Mise on Windows showing Garlic focaccia: tags, a description, total time 3 h 20, 20 steps, oven 230 °C, makes 1 tray, batch buttons from ×1 to ×4, and a Before you start list of tools with a reminder to preheat the oven"></a>
+      <figcaption class="label">Real screenshot · a recipe on Windows</figcaption>
+    </figure>
+  </section>
+
+  <section class="station s-cook" aria-labelledby="cook-h">
+    <span class="node"></span>
+    <figure class="shot phone rv">
+      <span class="frame"><img src="assets/mise-cook.jpg" width="824" height="1784" decoding="async" loading="lazy"
+        alt="Cook mode on a phone: a 30 minute timer counting down at 29:55 above step 4 of 20, which shows an oven temperature of 180 °C, a 1 hour timer, a note that it runs alongside the next steps, and a Start 1 h timer button"></span>
+      <figcaption class="label">Real screenshot · cook mode</figcaption>
+    </figure>
+    <div class="copy rv">
+      <span class="kicker">Cook mode</span>
+      <h2 id="cook-h">One step at a time, with the timers built in.</h2>
+      <p>Cook mode starts with everything to get out, then shows one step at a time in big type, with the quantities you need for that step and nothing else.</p>
+      <ol class="steps">
+        <li>A step that says "rest for 30 minutes" has a <strong>Start 30 min timer</strong> button. Timers keep running while you carry on.</li>
+        <li>Steps that can happen at the same time, like garlic in the oven while the dough rests, are marked as running alongside.</li>
+        <li>On Android, a finished timer rings like an alarm, over the lock screen, so it works with the phone in your pocket.</li>
+      </ol>
+      <p class="note">The screen stays dark and readable from across the kitchen. Switch to light if you prefer.</p>
+    </div>
+  </section>
+
+  <section class="station s-sync" aria-labelledby="sync-h">
+    <span class="node"></span>
+    <div class="copy rv">
+      <span class="kicker">Sync</span>
+      <h2 id="sync-h">Every phone and PC at home, in step.</h2>
+      <p>Pair your devices once with a QR code. After that they find each other on your Wi-Fi and swap recipes directly, encrypted with a key only your devices have. There's no account to make and no server in between.</p>
+      <ol class="steps">
+        <li>On one device, open <strong>Sync</strong> and choose <strong>Show a pairing code</strong>.</li>
+        <li>On the other, choose <strong>Scan a code</strong>. A PC can type the code instead.</li>
+        <li>That's it. Add a recipe on the phone and it's on the PC a few seconds later.</li>
+      </ol>
+      <p class="note">The newest edit wins. A recipe marked private stays on its own device, and so do favourites. A PC left on with Mise open keeps everyone up to date.</p>
+      <div class="house" aria-hidden="true">
+        <span class="wire"></span>
+        <span class="dev d1"><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="15" y="6" width="14" height="27" rx="3"/><path d="M20 29h4"/></svg>PHONE</span>
+        <span class="dev d2"><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="6" y="9" width="32" height="20" rx="2"/><path d="M17 35h10M22 29v6"/></svg>PC</span>
+        <span class="dev d3"><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="15" y="6" width="14" height="27" rx="3"/><path d="M20 29h4"/></svg>PHONE</span>
+      </div>
+    </div>
+    <figure class="shot phone rv">
+      <span class="frame"><img src="assets/mise-sync.jpg" width="824" height="1784" decoding="async" loading="lazy"
+        alt="The Sync screen on a phone named Alex's phone: up to date, last synced just now, paired with Kitchen PC which is here now, with buttons to sync now, add a device, join another household and stop syncing here"></span>
+      <figcaption class="label">Real screenshot · a phone paired with a PC</figcaption>
+    </figure>
+  </section>
+
+  <section class="station s-find" aria-labelledby="find-h">
+    <span class="node"></span>
+    <figure class="shot rv">
+      <a class="zoom" href="assets/mise-library.jpg" aria-label="Open the full-size screenshot"><img src="assets/mise-library.jpg" width="1600" height="1000" decoding="async" loading="lazy"
+        alt="The Mise library on Windows: a search box, With ingredient and Without filters, food and drinks tabs, and recipe cards for Daiquiri, Negroni and Chicken thighs with potatoes"></a>
+      <figcaption class="label">Real screenshot · the library</figcaption>
+    </figure>
+    <div class="copy rv">
+      <span class="kicker">Find it</span>
+      <h2 id="find-h">What can I make with what's in the fridge?</h2>
+      <p>Search finds as you type, through titles, ingredients, tags and steps. Add <strong>With</strong> and <strong>Without</strong> ingredients to narrow it down: with lemon, without coriander.</p>
+      <p>Food and drinks have their own tabs, cocktails included. Keep favourites close, add a photo, or a YouTube video to watch alongside.</p>
+    </div>
+  </section>
+
+  <section class="station s-file" aria-labelledby="file-h">
+    <span class="node"></span>
+    <ul class="pairs rv" aria-label="What's in a recipe file">
+      <li><span class="k">File</span><span class="v f">Lemon olive oil cake.mise</span></li>
+      <li><span class="k">Inside</span><span class="v">The recipe as you see it, and its photo</span></li>
+      <li><span class="k">Size</span><span class="v">Usually under a megabyte, photo included</span></li>
+      <li><span class="k">Opens in</span><span class="v">Mise on Windows or Android, as a new recipe</span></li>
+    </ul>
+    <div class="copy rv">
+      <span class="kicker">Share</span>
+      <h2 id="file-h">Send one recipe to anyone.</h2>
+      <p>The share button turns a recipe and its photo into a single <code>.mise</code> file. On Android it goes through the share sheet to any app; on Windows you save it wherever you like.</p>
+      <p>Whoever gets it opens it from <strong>Add recipe</strong>, and it's theirs to change, with nothing linking back.</p>
+    </div>
+  </section>
+
+  <section class="station s-why" aria-labelledby="why-h">
+    <span class="node"></span>
+    <div class="story rv">
+      <h2 id="why-h">Recipes live in notes, screenshots and bookmarks. <em>Cooking needs them in one place.</em></h2>
+      <p>I built Mise for our own kitchen. I wanted to paste a recipe the way it was written and get something I could cook from, with the timers already there, on whichever phone or PC was nearest. And I wanted it to stay ours: on our devices, passed between them at home, not in somebody's cloud.</p>
+    </div>
+  </section>
+
+  <section class="ledger" aria-label="What Mise does and what it leaves out">
+    <div class="does rv">
+      <h3>Mise does</h3>
+      <ul>
+        <li>Paste or link a recipe</li>
+        <li>Quantities, timers and temperatures</li>
+        <li>Batches from ×1 to ×4</li>
+        <li>Cook mode with alarms</li>
+        <li>Search by ingredient</li>
+        <li>Sync over your Wi-Fi</li>
+        <li>Recipe files to share</li>
+        <li>Updates itself</li>
+      </ul>
+    </div>
+    <div class="rail"><span class="node" data-rail></span></div>
+    <div class="not rv">
+      <h3>Mise leaves out</h3>
+      <ul>
+        <li>Accounts and sign-in</li>
+        <li>Your recipes in the cloud</li>
+        <li>Ads</li>
+        <li>Subscriptions</li>
+        <li>Telemetry and tracking</li>
+        <li>Life stories before the recipe</li>
+        <li>Anything you didn't ask for</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="station s-touches" aria-labelledby="touches-h">
+    <span class="node"></span>
+    <div class="copy rv">
+      <h2 id="touches-h">The small things, done properly.</h2>
+      <dl class="touches">
+        <div>
+          <dt>Edit in words</dt>
+          <dd>Change a step or an ingredient as plain text. Quantities, timers and temperatures are read again when you save.</dd>
+        </div>
+        <div>
+          <dt>Updates itself</dt>
+          <dd>Mise checks GitHub for new releases and shows an Update banner. On Windows it checks the signature, installs and reopens; on Android it downloads the new version and Android asks you to confirm.</dd>
+        </div>
+        <div>
+          <dt>Works offline</dt>
+          <dd>Your recipes are stored on each device, so the kitchen without Wi-Fi is fine. Devices catch up when they meet again.</dd>
+        </div>
+      </dl>
+    </div>
+    <ul class="spec rv" aria-label="Footprint">
+      <li>Windows installer<b data-size="win">4.1 MB</b></li>
+      <li>Android app<b data-size="android">12.8 MB</b></li>
+      <li>Administrator rights<b>not needed</b></li>
+      <li>Account<b>not needed</b></li>
+      <li>Where recipes live<b>on your devices</b></li>
+      <li>Runs on<b>Windows 10, 11 · Android 7+</b></li>
+    </ul>
+  </section>
+
+  <section class="land" aria-labelledby="land-h">
+    <span class="node" data-land></span>
+    <div class="pad" id="pad" aria-hidden="true">
+      <svg viewBox="0 0 132 132"><circle class="track" cx="66" cy="66" r="62"/></svg>
+      <img src="assets/mise.svg" alt="">
+    </div>
+    <h2 id="land-h" class="rv">Get it on every device in the kitchen.</h2>
+    <p class="rv">Mise is free. On Windows the installer sets it up for your user, no admin prompt. On Android, open the downloaded file and allow your browser to install it when asked. Then open <strong>Sync</strong> on each device and pair them.</p>
+    <div class="actions rv">
+      <a class="btn" data-dl="win" href="https://github.com/mversion/mise/releases/download/v2026.1207.1233/mise-setup-2026.1207.1233.exe">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10m-4.5-4.5L10 13l4.5-4.5M4 16.5h12"/></svg>
+        <span>Download for Windows <small data-size="win">4.1 MB</small></span>
+      </a>
+      <a class="btn ghost" data-dl="android" href="https://github.com/mversion/mise/releases/download/v2026.1207.1233/mise-490346.apk">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10m-4.5-4.5L10 13l4.5-4.5M4 16.5h12"/></svg>
+        <span>Download for Android <small data-size="android">12.8 MB</small></span>
+      </a>
+    </div>
+    <ul class="facts rv">
+      <li data-version>Version 2026.1207.1233</li>
+      <li><a class="alt" href="https://github.com/mversion/mise/releases">All releases</a></li>
+    </ul>
+  </section>
+</div>
+</main>
+
+<footer class="foot">
+  <span>© Bilgin Ozkan</span>
+  <nav aria-label="Site"><a href="/">mversion.com</a><a href="/apps/">Apps</a><a href="https://github.com/mversion/mise">GitHub</a></nav>
+</footer>
+<div class="grain" aria-hidden="true"></div>
+<script>
+(() => {
+  const root = document.documentElement;
+  root.classList.add("js");
+  if (location.search.includes("still")) root.classList.add("still");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches || root.classList.contains("still");
+  const $ = (s, c = document) => c.querySelector(s), $$ = (s, c = document) => [...c.querySelectorAll(s)];
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // ---------------------------------------------------------------- the demo: notes typed in, then structured
+  const RAW = "Weeknight dal\n\n250g red lentils, 1 litre water\nsimmer 25 mins till soft\nfry 1 onion in 40g butter 10 minutes\nadd 1 tsp cumin seeds, pour over";
+  const demo = $("#demo"), box = $("#box"), go = $("#go"), crumb = $("#crumb");
+  const stagger = () => $$(".ing li, .meth li", demo).forEach((li, i) => li.style.transitionDelay = (0.25 + i * 0.07) + "s");
+  stagger();
+  async function play() {
+    for (;;) {
+      demo.classList.remove("done"); crumb.textContent = "Add recipe"; box.textContent = "";
+      const caret = document.createElement("span"); caret.className = "caret";
+      box.append(caret);
+      await sleep(700);
+      for (let i = 0; i < RAW.length; i++) {
+        caret.before(RAW[i]);
+        await sleep(RAW[i] === "\n" ? 160 : 22 + Math.random() * 30);
+      }
+      caret.remove();
+      await sleep(700);
+      go.classList.add("press"); await sleep(260); go.classList.remove("press");
+      await sleep(200);
+      demo.classList.add("done"); crumb.textContent = "Weeknight dal";
+      await sleep(6200);
+    }
+  }
+  if (reduced) { box.textContent = RAW; demo.classList.add("done"); crumb.textContent = "Weeknight dal"; }
+  else {
+    // start when the demo is on screen
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); play(); } });
+    io.observe(demo);
+  }
+
+  // ---------------------------------------------------------------- latest release from GitHub (falls back to the links in the page)
+  fetch("https://api.github.com/repos/mversion/mise/releases/latest").then((r) => r.ok ? r.json() : null).then((rel) => {
+    if (!rel || !rel.tag_name) return;
+    const v = rel.tag_name.replace(/^v/, "");
+    const pick = { win: /^mise-setup-[\d.]+\.exe$/i, android: /^mise-\d+\.apk$/i };
+    for (const [k, re] of Object.entries(pick)) {
+      const a = (rel.assets || []).find((x) => re.test(x.name));
+      if (!a) continue;
+      $$(`[data-dl="${k}"]`).forEach((el) => el.href = a.browser_download_url);
+      $$(`[data-size="${k}"]`).forEach((el) => el.textContent = (a.size / 1048576).toFixed(1) + " MB");
+    }
+    $$("[data-version]").forEach((s) => s.textContent = "Version " + v);
+  }).catch(() => {});
+
+  // ---------------------------------------------------------------- the line: from the dot of mise•, down the gaps between sections
+  const run = $("#run"), svg = $("#groove"), line = $("#line"), glow = $("#glow"), ghost = $("#ghost");
+  let samples = [], total = 0, stations = [];
+  function solve() {
+    const fr = run.getBoundingClientRect(), W = fr.width, H = run.scrollHeight, narrow = innerWidth <= 960;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    $("#grooveFill").setAttribute("y2", H);
+    const edge = Math.max(14, parseFloat(getComputedStyle(root).getPropertyValue("--gutter")) || 20);
+    const inset = Math.max(edge * .5, (W - 1500) / 2 + edge * .5), L = narrow ? edge + 4 : inset;
+    const rel = (el) => { const r = el.getBoundingClientRect(); return { l: r.left - fr.left, t: r.top - fr.top, r: r.right - fr.left, b: r.bottom - fr.top, w: r.width, h: r.height }; };
+    const bad = rel($("#badge")), demo = rel($("#demo").closest(".win"));
+    // starts at the badge's dot, the dot of mise•
+    const pts = [[bad.l + bad.w * .78, bad.t + bad.h * .7]];
+    const side = narrow ? Math.min(W - 10, demo.r + 10) : Math.min(W - inset, demo.r + 40);
+    pts.push([side, demo.t + demo.h * .55]);
+    stations = [];
+    for (const n of $$(".node", run)) {
+      const sec = n.closest("section"), s = rel(sec), cs = getComputedStyle(sec);
+      if (n.hasAttribute("data-land")) { const pd = rel($("#pad")); pts.push([pd.l + pd.w / 2, pd.t]); stations.push({ sec, y: s.t + 40 }); continue; }
+      if (n.hasAttribute("data-rail")) { if (narrow) { pts.push([L, s.t + 40], [L, s.b - 40]); } else { const rr = rel(n.parentElement), x = rr.l + rr.w / 2; pts.push([x, rr.t - 28], [x, rr.b + 12]); } stations.push({ sec, y: s.t + 40 }); continue; }
+      let x = L;
+      if (!narrow) {
+        const kids = [...sec.children].filter((el) => !el.classList.contains("node")).map(rel);
+        if (kids.length === 2) { const [a, b] = kids[0].l < kids[1].l ? kids : [kids[1], kids[0]]; if (b.l - a.r > 40) x = (a.r + b.l) / 2; }
+        else if (kids.length === 1) x = kids[0].l - 30;
+      }
+      const top = s.t + (parseFloat(cs.paddingTop) || 60) * .7, bot = s.b - (parseFloat(cs.paddingBottom) || 60) * .7;
+      pts.push([x, top], [x, bot]);
+      stations.push({ sec, y: top });
+    }
+    const f = (v) => (+v.toFixed(1)).toString();
+    let d = `M${f(pts[0][0])} ${f(pts[0][1])}`;
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], dy = y1 - y0;
+      d += ` C${f(x0)} ${f(y0 + dy * .55)} ${f(x1)} ${f(y1 - dy * .55)} ${f(x1)} ${f(y1)}`;
+    }
+    for (const p of [line, glow, ghost]) p.setAttribute("d", d);
+    total = line.getTotalLength();
+    line.style.strokeDasharray = glow.style.strokeDasharray = `${total} ${total}`;
+    samples = []; let maxY = -1e9;
+    for (let s = 0; s <= total; s += 6) { const p = line.getPointAtLength(s); maxY = Math.max(maxY, p.y); samples.push([s, maxY]); }
+    draw();
+  }
+  function draw() {
+    if (!total) return;
+    const fr = run.getBoundingClientRect(), target = reduced ? 1e9 : innerHeight * .62 - fr.top;
+    let len = 0;
+    if (target > 0) { let lo = 0, hi = samples.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (samples[m][1] <= target) lo = m; else hi = m - 1; } len = samples[lo][0]; }
+    for (const st of stations) if (target >= st.y) st.sec.classList.add("reached");
+    line.style.strokeDashoffset = glow.style.strokeDashoffset = total - Math.min(total, len);
+  }
+  let raf = 0;
+  addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }, { passive: true });
+  let rt = 0; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(solve, 120); });
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(solve);
+  addEventListener("load", solve);
+
+  // ---------------------------------------------------------------- the homepage's drifting lights: red, with Mise's terracotta
+  const meshC = $("#mesh"), mctx = meshC.getContext("2d");
+  const LIGHTS = [
+    { c: [227, 39, 44], a: .14, r: .55, x: .18, y: .32, dx: .20, dy: .14, s1: .030, s2: .021, p: 0 },
+    { c: [217, 84, 46], a: .17, r: .58, x: .84, y: .50, dx: .18, dy: .16, s1: .024, s2: .017, p: 2.1 },
+    { c: [140, 18, 24], a: .18, r: .48, x: .42, y: .95, dx: .22, dy: .14, s1: .020, s2: .028, p: 4.0 },
+    { c: [242, 154, 114], a: .05, r: .40, x: .62, y: .08, dx: .26, dy: .12, s1: .035, s2: .019, p: 1.2 },
+  ];
+  let t = 0, last = performance.now();
+  function mesh(ms) {
+    const dt = Math.min(.1, (ms - last) / 1000); last = ms; t += dt;
+    const W = meshC.width, H = meshC.height;
+    mctx.globalCompositeOperation = "source-over"; mctx.fillStyle = "#070709"; mctx.fillRect(0, 0, W, H);
+    mctx.globalCompositeOperation = "lighter";
+    for (const L of LIGHTS) {
+      const x = (L.x + L.dx * Math.sin(t * L.s1 * 6.28 + L.p)) * W, y = (L.y + L.dy * Math.cos(t * L.s2 * 6.28 + L.p)) * H, r = L.r * W;
+      const g = mctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(${L.c},${L.a})`); g.addColorStop(.4, `rgba(${L.c},${L.a * .3})`); g.addColorStop(1, `rgba(${L.c},0)`);
+      mctx.fillStyle = g; mctx.beginPath(); mctx.arc(x, y, r, 0, 6.2832); mctx.fill();
+    }
+    if (!reduced) setTimeout(() => requestAnimationFrame(mesh), 66);
+  }
+  requestAnimationFrame(mesh);
+
+  // ---------------------------------------------------------------- the homepage's dust, sparser, a little like flour
+  const dust = $("#dust"), dctx = dust.getContext("2d");
+  let DW = 0, DH = 0;
+  const motes = [];
+  const mote = (anywhere) => { const z = .3 + Math.random() * .7; return { x: Math.random() * DW, y: anywhere ? Math.random() * DH : DH + 10, z, r: .5 + z * 1.3, vy: -(3 + z * 8), vx: (Math.random() - .5) * 2, ph: Math.random() * 6.28, a: .06 + z * .22, warm: Math.random() < .35 }; };
+  function sizeDust() {
+    const dpr = Math.min(2, devicePixelRatio || 1); DW = innerWidth; DH = innerHeight;
+    dust.width = DW * dpr; dust.height = DH * dpr; dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const want = Math.round(DW * DH / 22000);
+    while (motes.length < want) motes.push(mote(true));
+    motes.length = want;
+  }
+  if (!reduced) {
+    sizeDust(); addEventListener("resize", sizeDust);
+    let dl = performance.now(), dclock = 0;
+    const tick = (ms) => {
+      const dt = Math.min(.1, (ms - dl) / 1000); dl = ms; dclock += dt;
+      dctx.clearRect(0, 0, DW, DH);
+      for (let i = 0; i < motes.length; i++) {
+        const m = motes[i];
+        m.y += m.vy * dt; m.x += (m.vx + Math.sin(dclock * .6 + m.ph) * 1.2) * dt;
+        if (m.y < -10 || m.x < -10 || m.x > DW + 10) motes[i] = mote(false);
+        dctx.globalAlpha = m.a * (.75 + .25 * Math.sin(dclock * 1.3 + m.ph));
+        dctx.fillStyle = m.warm ? "#f6c3a8" : "#f4f0f0";
+        dctx.beginPath(); dctx.arc(m.x, m.y, m.r, 0, 6.2832); dctx.fill();
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  } else dust.hidden = true;
+})();
+</script>
+</body>
+</html>

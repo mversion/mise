@@ -23,3 +23,6 @@ keystore.properties
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# Copies of live site pages taken before edits (not part of Mise)
+site/backup/

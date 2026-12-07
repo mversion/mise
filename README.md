@@ -1,6 +1,6 @@
 # Mise
 
-A household recipe app for food and cocktails, for Windows and Android.
+A household recipe app for food and cocktails, for Windows and Android. Page and downloads: **[mversion.com/apps/mise](https://mversion.com/apps/mise/)**
 
 - Paste a recipe (OneNote formatting is fine) or a link to a recipe site, and it's structured into components, ingredients, equipment and steps; quantities, timers and temperatures are read from the text.
 - Fast search, including by ingredient. Batch scaling, photos, YouTube videos.
@@ -11,7 +11,7 @@ A household recipe app for food and cocktails, for Windows and Android.
 
 ## Getting it
 
-Download the newest Windows installer or Android APK from [Releases](https://github.com/mversion/mise/releases), then open **Sync** in the app to pair your devices.
+Download the newest Windows installer or Android APK from [the Mise page](https://mversion.com/apps/mise/) or [Releases](https://github.com/mversion/mise/releases), then open **Sync** in the app to pair your devices.
 
 Devices sync whenever they're on the same Wi-Fi with Mise open. A PC left on with Mise running keeps everyone in step.
 
@@ -30,6 +30,7 @@ Devices sync whenever they're on the same Wi-Fi with Mise open. A PC left on wit
 | `crates/mise-core/` | Shared recipe model, the paste parser and the recipe-site reader. |
 | `crates/mise-server/` | Optional sync server: Axum + SQLite, Google ID-token sign-in, photo store, app update files. |
 | `deploy/` | Server setup, Google OAuth clients, redeploy script. See [deploy/README.md](deploy/README.md). |
+| `site/mise/` | The app's page on mversion.com/apps/mise: static HTML, reads the latest release from the GitHub API for its download links. |
 | `spike/` | The phase 0 spike (paste, lock-screen alarm, YouTube) kept for reference. |
 
 [PLAN.md](PLAN.md) has the design and the roadmap.
