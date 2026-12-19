@@ -1,4 +1,5 @@
 import type { Ingredient, Quantity, RecipeStep, Timer } from './types';
+import { convert, type Units } from './units.svelte';
 
 const FRACTIONS: [number, string][] = [
   [1 / 8, '⅛'],
@@ -27,11 +28,23 @@ export function fmtQty(q: Quantity | null, unit: string | null, scale = 1): stri
   if (!q) return '';
   const a = num(q.min * scale, unit);
   const b = q.max != null ? '–' + num(q.max * scale, unit) : '';
-  return a + b + (unit ? ' ' + unit : '');
+  const top = (q.max ?? q.min) * scale;
+  const shown = unit === 'cup' && top > 1.04 ? 'cups' : unit;
+  return a + b + (shown ? ' ' + shown : '');
 }
 
-export function ingredientLine(i: Ingredient, scale = 1) {
-  return { qty: fmtQty(i.qty, i.unit, scale), item: i.item, note: i.note ? ', ' + i.note : '' };
+/**
+ * One ingredient for display, scaled and in the chosen units. As written, an
+ * amount the recipe also gives in the other measure leads the note
+ * ("bread flour, 300 g, plus more for dusting").
+ */
+export function ingredientLine(i: Ingredient, scale = 1, units: Units = 'written') {
+  const shown = convert(i, units, scale);
+  const notes: string[] = [];
+  if (!shown && i.alt?.unit && units === 'written') notes.push(fmtQty(i.alt.qty, i.alt.unit, scale));
+  if (i.note) notes.push(i.note);
+  const qty = shown ? (shown.approx ? '≈ ' : '') + fmtQty(shown.qty, shown.unit) : fmtQty(i.qty, i.unit, scale);
+  return { qty, item: i.item, note: notes.length ? ', ' + notes.join(', ') : '', approx: !!shown?.approx };
 }
 
 export function fmtClock(totalS: number): string {

@@ -17,6 +17,16 @@ pub struct Ingredient {
     pub unit: Option<String>,
     pub item: String,
     pub note: Option<String>,
+    /// The same amount in another measure, when the line gives one:
+    /// "¾ cup (180mL) warm milk" keeps 180 ml here.
+    pub alt: Option<Amount>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
+#[serde(default)]
+pub struct Amount {
+    pub qty: Quantity,
+    pub unit: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
@@ -264,12 +274,27 @@ fn split_item_note(rest: &str, extra_note: Option<&str>) -> (String, Option<Stri
     let mut notes: Vec<String> = Vec::new();
     let mut item = rest.trim().to_string();
 
-    // parenthetical notes
-    while let (Some(open), Some(close)) = (item.find('('), item.rfind(')')) {
-        if close <= open {
-            break;
+    // parenthetical notes, one group at a time: "(180mL) warm milk (110-120F)"
+    // is two notes around the item, not one note from the first "(" to the last ")".
+    while let Some(open) = item.find('(') {
+        let mut depth = 0;
+        let mut close = None;
+        for (i, ch) in item[open..].char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
         }
-        notes.push(item[open + 1..close].trim().to_string());
+        let Some(close) = close else { break };
+        let inner = item[open + 1..close].trim().trim_matches(|c| c == '(' || c == ')').trim().to_string();
+        notes.push(inner);
         item = format!("{} {}", &item[..open], &item[close + 1..]);
     }
     // ", finely chopped"
@@ -302,6 +327,43 @@ fn split_item_note(rest: &str, extra_note: Option<&str>) -> (String, Option<Stri
     (item, (!notes.is_empty()).then(|| notes.join(", ")))
 }
 
+static RE_AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"(?i)^(?P<q1>{QTY})(?:\s*(?:-|–|to)\s*(?P<q2>{QTY}))?\s*(?P<unit>{UNIT})\.?$")).unwrap()
+});
+
+/// Weights and volumes a recipe may give twice ("1 cup (240 ml)").
+pub fn is_measure(unit: &str) -> bool {
+    ["g", "kg", "mg", "ml", "cl", "l", "cup", "tbsp", "tsp", "fl oz", "oz", "lb"].contains(&unit)
+}
+
+fn is_metric(unit: &str) -> bool {
+    ["g", "kg", "mg", "ml", "cl", "l"].contains(&unit)
+}
+
+/// Pull the other-measure amount out of the notes: "300g" next to "2½ cups".
+fn take_alt(note: Option<String>, unit: Option<&str>) -> (Option<String>, Option<Amount>) {
+    let Some(note) = note else { return (None, None) };
+    let mut alt = None;
+    let mut rest = Vec::new();
+    for part in note.split(", ") {
+        if alt.is_none() {
+            if let Some(c) = RE_AMOUNT.captures(part.trim()) {
+                let u = canonical_unit(c.name("unit").unwrap().as_str());
+                let differs = unit.is_none_or(|m| !is_measure(m) || is_metric(m) != is_metric(&u));
+                if is_measure(&u) && differs {
+                    if let Some(qty) = qty_from(c.name("q1"), c.name("q2")) {
+                        alt = Some(Amount { qty, unit: u });
+                        continue;
+                    }
+                }
+            }
+        }
+        rest.push(part);
+    }
+    let rest = rest.join(", ");
+    ((!rest.is_empty()).then_some(rest), alt)
+}
+
 fn is_time_unit(word: &str) -> bool {
     let w = word.to_lowercase();
     ["sec", "min", "hour", "hr", "time", "degree", "°"].iter().any(|p| w.starts_with(p))
@@ -329,11 +391,14 @@ pub fn parse_ingredient(line: &str, in_list: bool) -> Option<Ingredient> {
         if !rest.is_empty() && !is_time_unit(first_rest_word) && (number_led || c.name("unit").is_some()) {
             let (item, note) = split_item_note(rest, None);
             if !item.is_empty() {
+                let unit = c.name("unit").map(|u| canonical_unit(u.as_str()));
+                let (note, alt) = take_alt(note, unit.as_deref());
                 return Some(Ingredient {
                     qty: qty_from(c.name("q1"), c.name("q2")),
-                    unit: c.name("unit").map(|u| canonical_unit(u.as_str())),
+                    unit,
                     item,
                     note,
+                    alt,
                     raw,
                 });
             }
@@ -342,13 +407,9 @@ pub fn parse_ingredient(line: &str, in_list: bool) -> Option<Ingredient> {
 
     if let Some(c) = RE_ITEM_FIRST.captures(&raw) {
         let (item, note) = split_item_note(c.name("item").unwrap().as_str(), c.name("note").map(|m| m.as_str()));
-        return Some(Ingredient {
-            qty: qty_from(c.name("q1"), c.name("q2")),
-            unit: c.name("unit").map(|u| canonical_unit(u.as_str())),
-            item,
-            note,
-            raw,
-        });
+        let unit = c.name("unit").map(|u| canonical_unit(u.as_str()));
+        let (note, alt) = take_alt(note, unit.as_deref());
+        return Some(Ingredient { qty: qty_from(c.name("q1"), c.name("q2")), unit, item, note, alt, raw });
     }
 
     if let Some(c) = RE_TO_TASTE.captures(&raw) {
@@ -359,19 +420,19 @@ pub fn parse_ingredient(line: &str, in_list: bool) -> Option<Ingredient> {
                 unit: None,
                 item,
                 note: Some(c.name("note").unwrap().as_str().to_lowercase()),
+                alt: None,
                 raw,
             });
         }
     }
 
-    if in_list
-        && raw.split_whitespace().count() <= 4
-        && !RE_DURATION.is_match(&raw)
-        && !RE_TEMP.is_match(&raw)
-        && !raw.ends_with(':')
-    {
+    // A bare item, maybe with a note in brackets: "Ice", "Egg wash (1 egg, beaten)".
+    if in_list && !raw.ends_with(':') {
         let (item, note) = split_item_note(&raw, None);
-        return Some(Ingredient { qty: None, unit: None, item, note, raw });
+        let words = item.split_whitespace().count();
+        if (1..=4).contains(&words) && !RE_DURATION.is_match(&item) && !RE_TEMP.is_match(&item) {
+            return Some(Ingredient { qty: None, unit: None, item, note, alt: None, raw });
+        }
     }
     None
 }
@@ -779,6 +840,28 @@ Brush more of the garlic butter";
         assert_eq!(i.qty, Some(Quantity { min: 2.0, max: Some(3.0) }));
         assert_eq!(i.note.as_deref(), Some("minced"));
         assert!(parse_ingredient("Rest 30 minutes", false).is_none());
+
+        // Two bracketed notes around the item, and the metric amount kept aside.
+        let i = parse_ingredient("¾ cup (180mL) warm milk (110-120F)", true).unwrap();
+        assert_eq!(i.qty, Some(Quantity { min: 0.75, max: None }));
+        assert_eq!(i.unit.as_deref(), Some("cup"));
+        assert_eq!(i.item, "warm milk");
+        assert_eq!(i.note.as_deref(), Some("110-120F"));
+        assert_eq!(i.alt, Some(Amount { qty: Quantity { min: 180.0, max: None }, unit: "ml".into() }));
+        let i = parse_ingredient("4 tablespoons (57g) unsalted butter (room temp)", true).unwrap();
+        assert_eq!((i.unit.as_deref(), i.item.as_str(), i.note.as_deref()), (Some("tbsp"), "unsalted butter", Some("room temp")));
+        assert_eq!(i.alt.unwrap().unit, "g");
+        let i = parse_ingredient("2½ cups (300g) bread flour, plus more for dusting", true).unwrap();
+        assert_eq!(i.note.as_deref(), Some("plus more for dusting"));
+        assert_eq!(i.alt.unwrap().qty.min, 300.0);
+        // Same system twice is just a note.
+        let i = parse_ingredient("200 g (7 oz) butter", true).unwrap();
+        assert_eq!(i.alt.map(|a| a.unit), Some("oz".into()));
+        let i = parse_ingredient("1 tbsp (15 ml) oil", true).unwrap();
+        assert_eq!(i.alt.map(|a| a.unit), Some("ml".into()));
+        let i = parse_ingredient("Egg wash (1 large egg plus 1 tablespoon water or milk, beaten)", true).unwrap();
+        assert_eq!(i.item, "Egg wash");
+        assert_eq!(i.note.as_deref(), Some("1 large egg plus 1 tablespoon water or milk, beaten"));
         assert!(parse_ingredient("30 minutes later, fold again", false).is_none());
     }
 }

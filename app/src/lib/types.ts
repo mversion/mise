@@ -1,7 +1,8 @@
 // Mirrors mise-core's Recipe (crates/mise-core/src/model.rs).
 
 export type Quantity = { min: number; max: number | null };
-export type Ingredient = { raw: string; qty: Quantity | null; unit: string | null; item: string; note: string | null };
+export type Amount = { qty: Quantity; unit: string };
+export type Ingredient = { raw: string; qty: Quantity | null; unit: string | null; item: string; note: string | null; alt?: Amount | null };
 export type Timer = { label: string; min_seconds: number; max_seconds: number | null };
 export type Temperature = { value: number; unit: string };
 export type Repeat = { min: number; max: number | null };

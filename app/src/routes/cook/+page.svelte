@@ -8,6 +8,7 @@
   import { cook, doing } from '$lib/cook.svelte';
   import { isAndroid, timers, type RunningTimer } from '$lib/timers.svelte';
   import { fmtClock, fmtRepeat, fmtTemp, fmtTimer, ingredientLine, sectionColor } from '$lib/format';
+  import { prefs } from '$lib/units.svelte';
   import { componentNames, timerLabel } from '$lib/recipe-view';
   import type { Recipe } from '$lib/types';
 
@@ -66,7 +67,7 @@
     const first = recipe.steps.findIndex((x) => x.section === step.section);
     if (first !== idx) return [];
     const comp = recipe.components.find((c) => c.name.toLowerCase() === step.section!.toLowerCase());
-    return comp ? comp.ingredients.map((i) => ingredientLine(i, batches)) : [];
+    return comp ? comp.ingredients.map((i) => ingredientLine(i, batches, prefs.units)) : [];
   });
 
   let progress = $derived(recipe && recipe.steps.length ? Math.max(0, (idx + (rounds ? (round - 1) / rounds : 0)) / recipe.steps.length) : 0);
@@ -213,7 +214,7 @@
                 <h2><span class="sw" style="background: {sectionColor(names, c.name)}"></span>{c.name}</h2>
                 {#each c.ingredients as ing}
                   {@const key = 'ing:' + c.name + ':' + ing.raw}
-                  {@const line = ingredientLine(ing, batches)}
+                  {@const line = ingredientLine(ing, batches, prefs.units)}
                   <label class="tick" class:got={s?.checked.includes(key)}>
                     <input type="checkbox" checked={s?.checked.includes(key)} onchange={() => cook.toggle(key)} />
                     <b>{line.qty}</b>

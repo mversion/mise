@@ -228,6 +228,20 @@ impl Recipe {
         }
     }
 
+    /// Read every ingredient line again with the current parser, so recipes
+    /// saved by an older version show quantities it has since learned to read.
+    /// Changes nothing that syncs: only what's derived from `raw`.
+    pub fn reparse_ingredients(&mut self) {
+        for c in &mut self.components {
+            for i in &mut c.ingredients {
+                let line = if i.raw.trim().is_empty() { i.item.clone() } else { i.raw.clone() };
+                if let Some(p) = parse::parse_ingredient(&line, true) {
+                    *i = p;
+                }
+            }
+        }
+    }
+
     /// Re-derive quantities, timers, temperatures and repeats from the text.
     pub fn reanalyse(&mut self) {
         for c in &mut self.components {

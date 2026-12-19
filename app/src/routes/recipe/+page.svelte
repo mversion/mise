@@ -13,6 +13,7 @@
   import { sync } from '$lib/sync.svelte';
   import { addedBy as ownerName } from '$lib/people.svelte';
   import { fmtRepeat, fmtShort, fmtTemp, fmtTimer, ingredientLine, sectionColor, tone } from '$lib/format';
+  import { convertible, prefs, type Units } from '$lib/units.svelte';
   import { componentNames, groupSteps, ovenTemp, timerLabel, totalSeconds, youtubeId } from '$lib/recipe-view';
   import type { Recipe, Timer } from '$lib/types';
 
@@ -36,6 +37,13 @@
   });
 
   let names = $derived(recipe ? componentNames(recipe) : []);
+  let hasApprox = $derived(!!recipe && recipe.components.some((c) => c.ingredients.some((i) => ingredientLine(i, 1, prefs.units).approx)));
+  let canConvert = $derived(!!recipe && convertible(recipe.components.flatMap((c) => c.ingredients)));
+  const UNIT_CHOICES: [Units, string][] = [
+    ['written', 'As written'],
+    ['metric', 'Metric'],
+    ['us', 'US'],
+  ];
   let groups = $derived(recipe ? groupSteps(recipe) : []);
   let total = $derived(recipe ? totalSeconds(recipe) : 0);
   let oven = $derived(recipe ? ovenTemp(recipe) : '');
@@ -190,6 +198,17 @@
           </div>
           {#if batches > 1}<span class="muted small">Quantities are scaled.</span>{/if}
         </div>
+        {#if canConvert}
+          <div class="batches">
+            <span class="label">Units</span>
+            <div class="seg" role="group" aria-label="Units">
+              {#each UNIT_CHOICES as [u, label]}
+                <button aria-pressed={prefs.units === u} onclick={() => prefs.set(u)}>{label}</button>
+              {/each}
+            </div>
+            {#if prefs.units !== 'written' && hasApprox}<span class="muted small">≈ converted by typical weight per cup.</span>{/if}
+          </div>
+        {/if}
       </div>
     </div>
 
@@ -235,7 +254,7 @@
             </div>
             <div class="comp-list">
               {#each c.ingredients as ing, ii}
-                {@const line = ingredientLine(ing, batches)}
+                {@const line = ingredientLine(ing, batches, prefs.units)}
                 {@const key = `${ci}-${ii}`}
                 <label class="ing" class:got={checked[key]}>
                   <input type="checkbox" bind:checked={checked[key]} />

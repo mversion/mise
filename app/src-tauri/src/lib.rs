@@ -39,7 +39,12 @@ fn list_recipes(state: State<AppState>, query: SearchQuery) -> Res<Vec<RecipeSum
 
 #[tauri::command]
 fn get_recipe(state: State<AppState>, id: String) -> Res<Option<Recipe>> {
-    state.db.get(&id).map_err(err)
+    // Ingredients are read again from their lines on the way out, so parser
+    // fixes reach recipes saved before them.
+    Ok(state.db.get(&id).map_err(err)?.map(|mut r| {
+        r.reparse_ingredients();
+        r
+    }))
 }
 
 /// Structure pasted text into a draft (not saved).
